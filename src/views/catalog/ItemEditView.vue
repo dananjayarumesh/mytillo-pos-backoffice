@@ -42,6 +42,7 @@ import FormErrors from '@/components/FormErrors.vue'
 import MoneyInput from '@/components/MoneyInput.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import VariantStockGrid from '@/components/VariantStockGrid.vue'
+import { variantCombos } from '@/lib/variantCombos'
 import { useFormErrors } from '@/composables/useFormErrors'
 import { itemNameExample } from '@/lib/businessTypes'
 import { formatMoney, formatRate } from '@/lib/money'
@@ -126,13 +127,30 @@ const single = reactive({
   barcodes: [] as string[],
 })
 const options = ref<ItemOption[]>([{ name: 'Size', values: [] }])
-const optionPrice = reactive({
-  price_cents: null as number | null,
-  cost_cents: null as number | null,
-})
-const combinations = computed(() =>
-  options.value.reduce((n, o) => n * Math.max(o.values.length, 0), 1),
+// Typed per combination key, so prices survive adding or removing other values.
+const comboPrices = reactive<
+  Record<string, { price_cents: number | null; cost_cents: number | null; sku: string }>
+>({})
+const combos = computed(() => variantCombos(options.value))
+const comboRows = computed(() =>
+  combos.value.map((c) => {
+    comboPrices[c.key] ??= { price_cents: null, cost_cents: null, sku: '' }
+    return { ...c, fields: comboPrices[c.key]! }
+  }),
 )
+const combosMissingPrice = computed(
+  () => comboRows.value.filter((r) => r.fields.price_cents === null).length,
+)
+
+/** Copies the first row's price and cost to every row. */
+function applyFirstToAll(): void {
+  const [first, ...rest] = comboRows.value
+  if (!first) return
+  for (const row of rest) {
+    row.fields.price_cents = first.fields.price_cents
+    row.fields.cost_cents = first.fields.cost_cents
+  }
+}
 
 function fillForm(source: Item): void {
   form.name = source.name
@@ -212,9 +230,13 @@ async function create(): Promise<void> {
           barcodes: single.barcodes,
         }
       : {
-          options: options.value.filter((o) => o.name.trim() && o.values.length),
-          price_cents: optionPrice.price_cents ?? 0,
-          cost_cents: optionPrice.cost_cents,
+          variants: comboRows.value.map((r) => ({
+            name: r.name,
+            option_values: r.option_values,
+            price_cents: r.fields.price_cents ?? 0,
+            cost_cents: r.fields.cost_cents,
+            sku: r.fields.sku.trim() || null,
+          })),
         }
 
   try {
@@ -584,7 +606,14 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
     <NGrid cols="1 l:3" responsive="screen" :x-gap="16" :y-gap="16">
       <NGi span="1 l:2">
         <NCard title="Details">
-          <FormErrors :messages="errors.unmatched(createInline)" />
+          <FormErrors
+            :messages="
+              errors.unmatched([
+                ...createInline,
+                ...comboRows.flatMap((_, r) => [`variants.${r}.price_cents`, `variants.${r}.sku`]),
+              ])
+            "
+          />
           <NForm :disabled="!canManage" @submit.prevent="isNew ? create() : saveDetails()">
             <NGrid cols="1 m:2" responsive="screen" :x-gap="16">
               <NGi span="1 m:2">
@@ -773,20 +802,35 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
               </NGrid>
 
               <template v-else>
-                <div v-for="(option, i) in options" :key="i" class="option-row">
-                  <NInput
-                    v-model:value="option.name"
-                    placeholder="Option name"
-                    style="width: 160px"
-                  />
-                  <NDynamicTags v-model:value="option.values" />
-                  <NButton
-                    v-if="options.length > 1"
-                    quaternary
-                    size="small"
-                    @click="options.splice(i, 1)"
-                    >Remove</NButton
-                  >
+                <div v-for="(option, i) in options" :key="i" class="option-block">
+                  <div class="option-row">
+                    <NInput
+                      v-model:value="option.name"
+                      :placeholder="i === 0 ? 'e.g. Size' : 'e.g. Colour'"
+                      style="width: 160px"
+                    />
+                    <NDynamicTags
+                      v-model:value="option.values"
+                      :input-props="{ placeholder: 'Type and press Enter' }"
+                    >
+                      <template #trigger="{ activate, disabled }">
+                        <NButton size="small" dashed :disabled="disabled" @click="activate()">
+                          + Add {{ option.name.trim() ? option.name.trim().toLowerCase() : 'value' }}
+                        </NButton>
+                      </template>
+                    </NDynamicTags>
+                    <NButton
+                      v-if="options.length > 1"
+                      quaternary
+                      size="small"
+                      @click="options.splice(i, 1)"
+                      >Remove</NButton
+                    >
+                  </div>
+                  <p v-if="!option.values.length" class="muted hint">
+                    Add each {{ option.name.trim().toLowerCase() || 'value' }}, e.g.
+                    {{ i === 0 ? 'Small, Medium, Large' : 'Red, Blue' }}.
+                  </p>
                 </div>
                 <NButton
                   v-if="options.length < 2"
@@ -795,28 +839,65 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
                   style="margin-bottom: 16px"
                   @click="options.push({ name: '', values: [] })"
                 >
-                  + Add a second option
+                  + Add another option (e.g. Colour)
                 </NButton>
-                <NGrid cols="1 m:2" responsive="screen" :x-gap="16">
-                  <NGi>
-                    <NFormItem
-                      :label="`Price for each variant${perKg}`"
-                      :feedback="errors.feedback('price_cents')"
-                      :validation-status="errors.status('price_cents')"
+
+                <template v-if="comboRows.length">
+                  <div class="variant-table-head">
+                    <span>{{ comboRows.length }} variant(s): set a price for each</span>
+                    <NButton
+                      v-if="comboRows.length > 1"
+                      size="small"
+                      quaternary
+                      type="primary"
+                      :disabled="comboRows[0]!.fields.price_cents === null"
+                      @click="applyFirstToAll"
+                      >Use first price for all</NButton
                     >
-                      <MoneyInput v-model="optionPrice.price_cents" />
-                    </NFormItem>
-                  </NGi>
-                  <NGi>
-                    <NFormItem :label="`Cost${perKg} (optional)`"
-                      ><MoneyInput v-model="optionPrice.cost_cents"
-                    /></NFormItem>
-                  </NGi>
-                </NGrid>
-                <p class="muted">
-                  {{ combinations }} variant(s) will be created. You can change each one's price and
-                  add barcodes afterwards.
-                </p>
+                  </div>
+                  <table class="variant-table">
+                    <thead>
+                      <tr>
+                        <th>Variant</th>
+                        <th>Price{{ perKg }}</th>
+                        <th>Cost{{ perKg }} (optional)</th>
+                        <th>SKU (optional)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(row, r) in comboRows" :key="row.key">
+                        <td class="variant-name">{{ row.name }}</td>
+                        <td>
+                          <NFormItem
+                            :show-label="false"
+                            :show-feedback="!!errors.feedback(`variants.${r}.price_cents`)"
+                            :feedback="errors.feedback(`variants.${r}.price_cents`)"
+                            :validation-status="errors.status(`variants.${r}.price_cents`)"
+                          >
+                            <MoneyInput v-model="row.fields.price_cents" />
+                          </NFormItem>
+                        </td>
+                        <td>
+                          <NFormItem :show-label="false" :show-feedback="false">
+                            <MoneyInput v-model="row.fields.cost_cents" />
+                          </NFormItem>
+                        </td>
+                        <td>
+                          <NFormItem
+                            :show-label="false"
+                            :show-feedback="!!errors.feedback(`variants.${r}.sku`)"
+                            :feedback="errors.feedback(`variants.${r}.sku`)"
+                            :validation-status="errors.status(`variants.${r}.sku`)"
+                          >
+                            <NInput v-model:value="row.fields.sku" placeholder="Auto" />
+                          </NFormItem>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <p class="muted hint">You can add barcodes to each variant after saving.</p>
+                </template>
+                <p v-else class="muted">Add at least one value above to set prices.</p>
               </template>
             </template>
 
@@ -830,7 +911,7 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
                   (isNew && variantMode === 'single' && single.price_cents === null) ||
                   (isNew &&
                     variantMode === 'options' &&
-                    (optionPrice.price_cents === null || combinations === 0))
+                    (comboRows.length === 0 || combosMissingPrice > 0))
                 "
               >
                 {{ isNew ? 'Create item' : 'Save details' }}
@@ -1039,6 +1120,42 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
   margin: 8px 0 12px;
   font-size: 15px;
   font-weight: 600;
+}
+.option-block {
+  margin-bottom: 4px;
+}
+.hint {
+  margin: -4px 0 12px;
+  font-size: 12px;
+}
+.variant-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0;
+  font-weight: 500;
+}
+.variant-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 8px;
+}
+.variant-table th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 13px;
+  padding: 0 8px 6px 0;
+}
+.variant-table td {
+  padding: 0 8px 4px 0;
+  vertical-align: top;
+}
+.variant-table td :deep(.n-form-item) {
+  --n-blank-height: 34px;
+}
+.variant-name {
+  padding-top: 7px !important;
+  white-space: nowrap;
 }
 .option-row {
   display: flex;
