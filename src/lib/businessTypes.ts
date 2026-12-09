@@ -33,6 +33,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   modifiers: 'Add-ons and options on menu items',
   promotions: 'Promotions (% off, multi-buy, buy X get Y)',
   batches: 'Expiry dates and batches',
+  multi_price: 'Old stock at old prices (price picked at the till)',
   exchanges: 'Exchanges at the till',
   vouchers: 'Gift vouchers and store credit',
   size_grid: 'Size × colour grid',

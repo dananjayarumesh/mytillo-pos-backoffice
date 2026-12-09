@@ -2,6 +2,8 @@ import { adminApi, api } from './index'
 import type { Query } from './client'
 import type {
   AccountEntry,
+  OldStockChoice,
+  StockPrice,
   SaleDetail,
   SaleSummary,
   AdminTenant,
@@ -163,8 +165,28 @@ export const itemsApi = {
     itemId: string,
     body: { options: ItemOption[]; price_cents: number; cost_cents?: number | null },
   ) => data(api.post<Resource<Variant[]>>(`/items/${itemId}/variants`, body)),
-  updateVariant: (itemId: string, variantId: string, body: Partial<VariantInput>) =>
-    data(api.patch<Resource<Variant>>(`/items/${itemId}/variants/${variantId}`, body)),
+  updateVariant: (
+    itemId: string,
+    variantId: string,
+    body: Partial<VariantInput> & { old_stock?: OldStockChoice },
+  ) => data(api.patch<Resource<Variant>>(`/items/${itemId}/variants/${variantId}`, body)),
+  /** Stock per store and price (multi_price): the current price first, then old prices. */
+  stockPrices: (itemId: string, storeId?: string | null) =>
+    data(
+      api.get<Resource<StockPrice[]>>(`/items/${itemId}/stock-prices`, {
+        query: storeId ? { store_id: storeId } : {},
+      }),
+    ),
+  /** Moves old stock at one price to another; to the current price merges it. */
+  repriceStock: (
+    itemId: string,
+    body: {
+      variant_id: string
+      store_id?: string | null
+      from_price_cents: number
+      to_price_cents: number
+    },
+  ) => data(api.post<Resource<{ quantity: string }>>(`/items/${itemId}/stock-prices/reprice`, body)),
   removeVariant: (itemId: string, variantId: string) =>
     api.delete(`/items/${itemId}/variants/${variantId}`),
   addBarcode: (variantId: string, body: { barcode?: string | null; type?: BarcodeType | null }) =>
@@ -295,6 +317,9 @@ export interface ReceiveLineInput {
   serials?: string[]
   expires_on?: string | null
   batch_no?: string | null
+  /** multi_price: this stock's selling price, and what happens to the stock already held. */
+  price_cents?: number
+  old_stock?: OldStockChoice
 }
 export const purchaseOrdersApi = {
   list: (query: Query & { status?: PurchaseOrderStatus | 'open' | null }) =>
@@ -543,6 +568,9 @@ export interface StockLineInput {
   expires_on?: string | null
   batch_no?: string | null
   batch_id?: string | null
+  /** multi_price, receiving: this stock's selling price, and what happens to the stock already held. */
+  price_cents?: number
+  old_stock?: OldStockChoice
 }
 
 export const stockApi = {

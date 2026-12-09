@@ -16,6 +16,7 @@ import {
   NInput,
   NInputNumber,
   NModal,
+  NRadio,
   NRadioButton,
   NRadioGroup,
   NSelect,
@@ -34,6 +35,8 @@ import type {
   Category,
   Item,
   ModifierGroup,
+  OldStockChoice,
+  StockPrice,
   TaxRate,
   UnitType,
   Variant,
@@ -45,7 +48,9 @@ import VariantStockGrid from '@/components/VariantStockGrid.vue'
 import { variantCombos } from '@/lib/variantCombos'
 import { useFormErrors } from '@/composables/useFormErrors'
 import { itemNameExample } from '@/lib/businessTypes'
-import { formatMoney, formatRate } from '@/lib/money'
+import { formatDate } from '@/lib/dates'
+import { formatMoney, formatQuantity, formatRate } from '@/lib/money'
+import { oldPricesByVariant, pricesApply } from '@/lib/stockPrices'
 import { useAuthStore } from '@/stores/auth'
 import { confirmAction, notifyError, notifySuccess } from '@/ui/feedback'
 
@@ -170,7 +175,27 @@ async function loadItem(): Promise<void> {
   if (!props.id) return
   item.value = await itemsApi.get(props.id)
   fillForm(item.value)
+  await loadStockPrices()
 }
+
+// ---- Old stock at old prices (multi_price) ----
+const stockPrices = ref<StockPrice[]>([])
+const multiPrice = computed(
+  () => !!item.value?.track_stock && pricesApply(auth.hasFeature('multi_price'), item.value),
+)
+async function loadStockPrices(): Promise<void> {
+  if (!item.value || !multiPrice.value) {
+    stockPrices.value = []
+    return
+  }
+  try {
+    stockPrices.value = await itemsApi.stockPrices(item.value.id)
+  } catch {
+    stockPrices.value = []
+  }
+}
+/** Variant id → old prices still held (any store). */
+const oldPrices = computed(() => oldPricesByVariant(stockPrices.value))
 
 onMounted(async () => {
   try {
@@ -344,8 +369,55 @@ const variantForm = reactive({
   cost_cents: null as number | null,
   is_active: true,
   barcodes: [] as string[],
+  oldStock: 'reprice' as OldStockChoice,
 })
 const variantErrors = useFormErrors()
+
+/** The edited variant's stock by store and price; stores holding nothing are left out. */
+const variantPrices = computed(() => {
+  const id = editingVariant.value?.id
+  if (!id) return []
+  const rows = stockPrices.value.filter((r) => r.variant_id === id)
+  const held = new Set(rows.filter((r) => Number(r.quantity) !== 0).map((r) => r.store_id))
+  return rows.filter((r) => held.has(r.store_id) && (r.current || Number(r.quantity) > 0))
+})
+const variantPriceStores = computed(() => [...new Set(variantPrices.value.map((r) => r.store))])
+/** A new price on a variant holding stock asks what happens to that stock. */
+const askOldStock = computed(
+  () =>
+    multiPrice.value &&
+    !!editingVariant.value &&
+    variantForm.price_cents !== null &&
+    variantForm.price_cents !== editingVariant.value.price_cents &&
+    variantPrices.value.some((r) => Number(r.quantity) > 0),
+)
+
+// Moving old stock to another price, or merging it into the current price.
+const repricing = reactive({ key: '', to: null as number | null, busy: false })
+const priceKey = (r: StockPrice) => `${r.store_id}|${r.price_cents}`
+async function repriceOld(row: StockPrice, to: number | null): Promise<void> {
+  if (!item.value || !editingVariant.value || to === null) return
+  repricing.busy = true
+  try {
+    await itemsApi.repriceStock(item.value.id, {
+      variant_id: editingVariant.value.id,
+      store_id: row.store_id,
+      from_price_cents: row.price_cents,
+      to_price_cents: to,
+    })
+    repricing.key = ''
+    notifySuccess(
+      to === editingVariant.value.price_cents
+        ? `Merged into ${formatMoney(to)}`
+        : `Moved to ${formatMoney(to)}`,
+    )
+    await loadStockPrices()
+  } catch (e) {
+    notifyError(e)
+  } finally {
+    repricing.busy = false
+  }
+}
 const savingVariant = ref(false)
 
 function openVariant(variant: Variant | null): void {
@@ -356,6 +428,8 @@ function openVariant(variant: Variant | null): void {
   variantForm.cost_cents = variant?.cost_cents ?? null
   variantForm.is_active = variant?.is_active ?? true
   variantForm.barcodes = []
+  variantForm.oldStock = 'reprice'
+  repricing.key = ''
   variantErrors.clear()
   showVariant.value = true
 }
@@ -373,7 +447,10 @@ async function saveVariant(): Promise<void> {
 
   try {
     if (editingVariant.value) {
-      await itemsApi.updateVariant(item.value.id, editingVariant.value.id, body)
+      await itemsApi.updateVariant(item.value.id, editingVariant.value.id, {
+        ...body,
+        ...(askOldStock.value ? { old_stock: variantForm.oldStock } : {}),
+      })
     } else {
       await itemsApi.addVariant(item.value.id, { ...body, barcodes: variantForm.barcodes })
     }
@@ -522,7 +599,19 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
   {
     title: 'Price',
     key: 'price_cents',
-    render: (row) => formatMoney(row.price_cents) + perKg.value,
+    render: (row) => {
+      const old = oldPrices.value.get(row.id)
+      return old
+        ? h('div', [
+            h('div', formatMoney(row.price_cents) + perKg.value),
+            h(
+              'div',
+              { class: 'muted', style: 'font-size: 12px' },
+              `${old.length + 1} prices in stock`,
+            ),
+          ])
+        : formatMoney(row.price_cents) + perKg.value
+    },
   },
   { title: 'Cost', key: 'cost_cents', render: (row) => formatMoney(row.cost_cents) },
   {
@@ -989,12 +1078,81 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
         <NInput v-model:value="variantForm.sku" />
       </NFormItem>
       <NFormItem
-        :label="`Price${perKg}`"
-        :feedback="variantErrors.feedback('price_cents')"
+        :label="multiPrice && editingVariant ? 'Current price' : `Price${perKg}`"
+        :feedback="
+          variantErrors.feedback('price_cents') ??
+          (multiPrice && editingVariant ? 'New stock is received at this price.' : undefined)
+        "
         :validation-status="variantErrors.status('price_cents')"
       >
         <MoneyInput v-model="variantForm.price_cents" />
       </NFormItem>
+      <NFormItem
+        v-if="askOldStock"
+        label="Stock already held"
+        :show-feedback="false"
+        data-test="variant-old-stock"
+      >
+        <NRadioGroup v-model:value="variantForm.oldStock">
+          <NSpace vertical :size="4">
+            <NRadio value="reprice"
+              >Change all to {{ formatMoney(variantForm.price_cents) }}</NRadio
+            >
+            <NRadio value="keep"
+              >Keep at {{ formatMoney(editingVariant?.price_cents) }} (the till asks which
+              price)</NRadio
+            >
+          </NSpace>
+        </NRadioGroup>
+      </NFormItem>
+      <div v-if="multiPrice && variantPrices.length" class="prices" data-test="prices-in-stock">
+        <div class="prices__title">Prices in stock</div>
+        <div v-for="store in variantPriceStores" :key="store">
+          <div v-if="variantPriceStores.length > 1" class="muted prices__store">{{ store }}</div>
+          <div
+            v-for="row in variantPrices.filter((r) => r.store === store)"
+            :key="priceKey(row)"
+            class="prices__row"
+          >
+            <span class="prices__price">{{ formatMoney(row.price_cents) }}</span>
+            <span class="muted"
+              >{{ formatQuantity(row.quantity) }} left{{
+                row.current ? ' · current price' : ` · received ${formatDate(row.received_at)}`
+              }}</span
+            >
+            <template v-if="!row.current && canManage">
+              <template v-if="repricing.key === priceKey(row)">
+                <div style="width: 120px"><MoneyInput v-model="repricing.to" /></div>
+                <NButton
+                  size="tiny"
+                  type="primary"
+                  :loading="repricing.busy"
+                  :disabled="repricing.to === null"
+                  @click="repriceOld(row, repricing.to)"
+                  >Save</NButton
+                >
+                <NButton size="tiny" quaternary @click="repricing.key = ''">Cancel</NButton>
+              </template>
+              <template v-else>
+                <NButton
+                  size="tiny"
+                  quaternary
+                  @click="((repricing.key = priceKey(row)), (repricing.to = row.price_cents))"
+                  >Edit</NButton
+                >
+                <NButton
+                  size="tiny"
+                  quaternary
+                  type="primary"
+                  :loading="repricing.busy"
+                  @click="repriceOld(row, editingVariant?.price_cents ?? null)"
+                  >Merge into {{ formatMoney(editingVariant?.price_cents) }}</NButton
+                >
+              </template>
+            </template>
+          </div>
+        </div>
+      </div>
       <NFormItem
         :label="`Cost${perKg} (optional)`"
         :feedback="variantErrors.feedback('cost_cents')"
@@ -1120,6 +1278,31 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
   margin: 8px 0 12px;
   font-size: 15px;
   font-weight: 600;
+}
+.prices {
+  margin: 4px 0 20px;
+  padding: 10px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+.prices__title {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.prices__store {
+  font-size: 12px;
+  margin-top: 6px;
+}
+.prices__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+.prices__price {
+  min-width: 80px;
+  font-weight: 500;
 }
 .option-block {
   margin-bottom: 4px;

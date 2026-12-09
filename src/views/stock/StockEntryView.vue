@@ -15,14 +15,16 @@ import {
   NSpace,
 } from 'naive-ui'
 import { batchesApi, stockApi } from '@/api/endpoints'
-import type { StockBatch } from '@/api/types'
+import type { OldStockChoice, StockBatch } from '@/api/types'
 import FormErrors from '@/components/FormErrors.vue'
 import MoneyInput from '@/components/MoneyInput.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import SellingPriceInput from '@/components/SellingPriceInput.vue'
 import StoreSelect from '@/components/StoreSelect.vue'
 import VariantPicker, { type PickedVariant } from '@/components/VariantPicker.vue'
 import { useFormErrors } from '@/composables/useFormErrors'
 import { roundQuantity } from '@/lib/money'
+import { deliveryPrice, pricesApply } from '@/lib/stockPrices'
 import { useAuthStore } from '@/stores/auth'
 import { notifySuccess } from '@/ui/feedback'
 
@@ -49,6 +51,9 @@ interface Line {
   /** ...or the batch it is taken out of (else the first-expiring one). */
   batchId: string | null
   batches: StockBatch[]
+  /** Receiving (multi_price): this stock's selling price, and what happens to stock already held. */
+  priceCents: number | null
+  oldStock: OldStockChoice
 }
 
 let nextKey = 1
@@ -64,6 +69,8 @@ const newLine = (): Line => ({
   batchNo: '',
   batchId: null,
   batches: [],
+  priceCents: null,
+  oldStock: 'keep',
 })
 
 const form = reactive({
@@ -103,6 +110,8 @@ function onPick(line: Line, variant: PickedVariant | null): void {
   if (receiving.value && variant?.costCents != null && line.unitCostCents === null) {
     line.unitCostCents = variant.costCents
   }
+  line.priceCents = variant?.priceCents ?? null
+  line.oldStock = 'keep'
 }
 
 /** Serials typed or scanned into the box, one per line (commas also separate). */
@@ -119,6 +128,17 @@ const qty = (line: Line): number =>
   tracksSerials(line)
     ? serialsOf(line).length
     : roundQuantity(line.quantity ?? 0, line.variant?.unitType)
+
+/** Receiving: the selling price can change with the delivery (multi_price). */
+const sellingPrice = (line: Line): boolean =>
+  receiving.value &&
+  !!line.variant &&
+  pricesApply(auth.hasFeature('multi_price'), {
+    unit_type: line.variant.unitType,
+    tracks_serials: line.variant.tracksSerials,
+  })
+const priceFor = (line: Line) =>
+  sellingPrice(line) ? deliveryPrice(line.variant?.priceCents, line.priceCents, line.oldStock) : {}
 
 const serialsFor = (line: Line) => (tracksSerials(line) ? { serials: serialsOf(line) } : {})
 const tracksExpiry = (line: Line): boolean => !!line.variant?.tracksExpiry
@@ -166,6 +186,7 @@ async function submit(): Promise<void> {
           unit_cost_cents: l.unitCostCents,
           ...serialsFor(l),
           ...expiryFor(l),
+          ...priceFor(l),
         })),
       })
     } else {
@@ -249,6 +270,13 @@ async function submit(): Promise<void> {
         <div v-if="receiving" style="width: 150px">
           <MoneyInput v-model="line.unitCostCents" placeholder="Unit cost" />
         </div>
+        <SellingPriceInput
+          v-if="sellingPrice(line)"
+          v-model="line.priceCents"
+          v-model:old-stock="line.oldStock"
+          :current-cents="line.variant?.priceCents"
+          inline
+        />
         <NButton quaternary :disabled="form.lines.length === 1" @click="form.lines.splice(i, 1)"
           >Remove</NButton
         >

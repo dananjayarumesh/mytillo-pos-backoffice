@@ -19,15 +19,17 @@ import {
 } from 'naive-ui'
 import { useDebounceFn } from '@vueuse/core'
 import { purchaseOrdersApi, suppliersApi, type ReceiveLineInput } from '@/api/endpoints'
-import type { PurchaseOrder } from '@/api/types'
+import type { OldStockChoice, PurchaseOrder } from '@/api/types'
 import FormErrors from '@/components/FormErrors.vue'
 import MoneyInput from '@/components/MoneyInput.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import SellingPriceInput from '@/components/SellingPriceInput.vue'
 import StoreSelect from '@/components/StoreSelect.vue'
 import VariantPicker, { type PickedVariant } from '@/components/VariantPicker.vue'
 import { useFormErrors } from '@/composables/useFormErrors'
 import { formatMoney, formatQuantity, roundQuantity } from '@/lib/money'
 import { PO_STATUS } from '@/lib/purchasing'
+import { deliveryPrice, pricesApply } from '@/lib/stockPrices'
 import { useAuthStore } from '@/stores/auth'
 import { confirmAction, notifyError, notifySuccess } from '@/ui/feedback'
 
@@ -207,6 +209,11 @@ interface Incoming {
   serials: string
   expiresOn: string | null
   batchNo: string
+  /** multi_price: the selling price now, the one this delivery brings, and the old stock's fate. */
+  canReprice: boolean
+  currentPrice: number | null
+  priceCents: number | null
+  oldStock: OldStockChoice
 }
 const showReceive = ref(false)
 const incoming = ref<Incoming[]>([])
@@ -230,6 +237,10 @@ function openReceive(): void {
     serials: '',
     expiresOn: null,
     batchNo: '',
+    canReprice: pricesApply(auth.hasFeature('multi_price'), l) && l.price_cents !== null,
+    currentPrice: l.price_cents,
+    priceCents: l.price_cents,
+    oldStock: 'keep',
   }))
   receiveErrors.clear()
   showReceive.value = true
@@ -252,6 +263,7 @@ async function receive(): Promise<void> {
       quantity: inQty(i),
       ...(i.tracksSerials ? { serials: serialsOf(i) } : {}),
       ...(i.tracksExpiry ? { expires_on: i.expiresOn, batch_no: i.batchNo.trim() || null } : {}),
+      ...(i.canReprice ? deliveryPrice(i.currentPrice, i.priceCents, i.oldStock) : {}),
     }))
   try {
     fill(await purchaseOrdersApi.receive(po.value.id, { lines }))
@@ -439,6 +451,14 @@ async function receive(): Promise<void> {
           />
           <NInput v-model:value="i.batchNo" placeholder="Batch no." style="width: 130px" />
         </template>
+        <template v-if="i.canReprice">
+          <span class="muted">Selling price</span>
+          <SellingPriceInput
+            v-model="i.priceCents"
+            v-model:old-stock="i.oldStock"
+            :current-cents="i.currentPrice"
+          />
+        </template>
       </NSpace>
       <NInput
         v-if="i.tracksSerials"
@@ -450,13 +470,15 @@ async function receive(): Promise<void> {
       <div
         v-if="
           receiveErrors.feedback(`lines.${n}.expires_on`) ||
-          receiveErrors.feedback(`lines.${n}.serials`)
+          receiveErrors.feedback(`lines.${n}.serials`) ||
+          receiveErrors.feedback(`lines.${n}.price_cents`)
         "
         class="err"
       >
         {{
           receiveErrors.feedback(`lines.${n}.expires_on`) ??
-          receiveErrors.feedback(`lines.${n}.serials`)
+          receiveErrors.feedback(`lines.${n}.serials`) ??
+          receiveErrors.feedback(`lines.${n}.price_cents`)
         }}
       </div>
     </div>

@@ -4,7 +4,13 @@ import { NInputNumber } from 'naive-ui'
 import { centsToRupees, rupeesToCents } from '@/lib/money'
 
 /** Edits an LKR amount shown in rupees; the model value is integer cents. */
-const props = defineProps<{ modelValue: number | null; placeholder?: string; disabled?: boolean }>()
+const props = defineProps<{
+  modelValue: number | null
+  placeholder?: string
+  disabled?: boolean
+  /** Shown before the amount (default "Rs"). */
+  prefix?: string
+}>()
 const emit = defineEmits<{ 'update:modelValue': [value: number | null] }>()
 
 const rupees = computed({
@@ -22,6 +28,6 @@ const rupees = computed({
     :disabled="disabled"
     style="width: 100%"
   >
-    <template #prefix>Rs</template>
+    <template #prefix>{{ prefix ?? 'Rs' }}</template>
   </NInputNumber>
 </template>

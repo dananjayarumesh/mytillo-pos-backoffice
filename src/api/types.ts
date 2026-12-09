@@ -46,6 +46,7 @@ export type FeatureKey =
   | 'exchanges'
   | 'vouchers'
   | 'size_grid'
+  | 'multi_price'
 
 export type BusinessType = 'supermarket' | 'clothing' | 'electronics' | 'general' | 'restaurant'
 
@@ -776,6 +777,20 @@ export interface Supplier {
 export type PurchaseOrderStatus =
   'draft' | 'ordered' | 'partial' | 'received' | 'closed' | 'cancelled'
 
+/** Stock of a variant at one price in one store (multi_price): the current price, or old stock. */
+export interface StockPrice {
+  store_id: string
+  store: string
+  variant_id: string
+  price_cents: number
+  quantity: string
+  current: boolean
+  received_at: string | null
+}
+
+/** What happens to stock already held when a price changes. */
+export type OldStockChoice = 'keep' | 'reprice'
+
 export interface PurchaseOrderLine {
   id: string
   variant_id: string
@@ -784,6 +799,8 @@ export interface PurchaseOrderLine {
   tracks_serials: boolean
   tracks_expiry: boolean
   unit_type: 'each' | 'weight' | null
+  /** The item's selling price now (a delivery can bring a new one: multi_price). */
+  price_cents: number | null
   quantity: string
   received_quantity: string
   outstanding: string
