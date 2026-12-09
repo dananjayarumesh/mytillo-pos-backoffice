@@ -860,7 +860,7 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
             </NUpload>
             <NButton v-if="item.image_url" quaternary @click="removeImage">Remove</NButton>
           </NSpace>
-          <p class="muted" style="font-size: 12px">JPG, PNG or WebP, up to 2 MB.</p>
+          <p class="muted" style="font-size: 12px">JPG, PNG or WebP, up to 10 MB. Saved as a 400 px square (centre cropped).</p>
         </NCard>
       </NGi>
     </NGrid>
