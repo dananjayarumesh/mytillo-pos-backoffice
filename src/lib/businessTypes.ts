@@ -17,6 +17,18 @@ export const BUSINESS_TYPE_HINTS: Record<BusinessType, string> = {
   restaurant: 'Dine-in, takeaway, Uber Eats / PickMe',
 }
 
+/** Example item names for the item editor, so the hint matches the kind of shop. */
+export const ITEM_NAME_EXAMPLES: Record<BusinessType, string> = {
+  supermarket: 'e.g. Basmati Rice 5kg',
+  clothing: 'e.g. Cotton T-Shirt',
+  electronics: 'e.g. Logitech M185 Wireless Mouse',
+  general: 'e.g. Product name',
+  restaurant: 'e.g. Chicken Pizza',
+}
+
+export const itemNameExample = (type: BusinessType | string | null | undefined): string =>
+  (type && ITEM_NAME_EXAMPLES[type as BusinessType]) || ITEM_NAME_EXAMPLES.general
+
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   modifiers: 'Add-ons and options on menu items',
   promotions: 'Promotions (% off, multi-buy, buy X get Y)',

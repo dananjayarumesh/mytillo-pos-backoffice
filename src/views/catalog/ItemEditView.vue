@@ -43,6 +43,7 @@ import MoneyInput from '@/components/MoneyInput.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import VariantStockGrid from '@/components/VariantStockGrid.vue'
 import { useFormErrors } from '@/composables/useFormErrors'
+import { itemNameExample } from '@/lib/businessTypes'
 import { formatMoney, formatRate } from '@/lib/money'
 import { useAuthStore } from '@/stores/auth'
 import { confirmAction, notifyError, notifySuccess } from '@/ui/feedback'
@@ -592,7 +593,7 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
                   :feedback="errors.feedback('name')"
                   :validation-status="errors.status('name')"
                 >
-                  <NInput v-model:value="form.name" placeholder="e.g. Basmati Rice" />
+                  <NInput v-model:value="form.name" :placeholder="itemNameExample(auth.tenant?.business_type)" />
                 </NFormItem>
               </NGi>
               <NGi>
