@@ -29,8 +29,17 @@ import {
   type UploadCustomRequestOptions,
 } from 'naive-ui'
 import { api, listAll } from '@/api'
-import { itemsApi, type ItemOption, type VariantInput, modifierGroupsApi } from '@/api/endpoints'
+import {
+  itemsApi,
+  type ItemOption,
+  type VariantInput,
+  modifierGroupsApi,
+  recipesApi,
+} from '@/api/endpoints'
+import RecipeEditor from '@/components/RecipeEditor.vue'
 import type {
+  RecipeLineInput,
+  VariantRecipe,
   BarcodeType,
   Category,
   Item,
@@ -175,8 +184,42 @@ function fillForm(source: Item): void {
 async function loadItem(): Promise<void> {
   if (!props.id) return
   item.value = await itemsApi.get(props.id)
+  // Ingredients are edited on their own page.
+  if (item.value.kind === 'ingredient') {
+    await router.replace({ name: 'ingredients' })
+    return
+  }
   fillForm(item.value)
-  await Promise.all([loadStockPrices(), loadStockLevels()])
+  await Promise.all([loadStockPrices(), loadStockLevels(), loadRecipes()])
+}
+
+// ---- Recipes per variant (ingredients feature) ----
+const recipes = ref<VariantRecipe[]>([])
+const showRecipes = computed(() => auth.hasFeature('ingredients') && !!item.value)
+const savingRecipe = ref<string | null>(null)
+async function loadRecipes(): Promise<void> {
+  if (!item.value || !showRecipes.value) {
+    recipes.value = []
+    return
+  }
+  try {
+    recipes.value = await recipesApi.forItem(item.value.id)
+  } catch (e) {
+    notifyError(e)
+  }
+}
+async function saveRecipe(variantIds: string[], lines: RecipeLineInput[]): Promise<void> {
+  if (!item.value) return
+  savingRecipe.value = variantIds[0] ?? null
+  try {
+    for (const id of variantIds) await recipesApi.saveVariant(item.value.id, id, lines)
+    notifySuccess(variantIds.length > 1 ? 'Recipe saved for every variant' : 'Recipe saved')
+    await loadRecipes()
+  } catch (e) {
+    notifyError(e)
+  } finally {
+    savingRecipe.value = null
+  }
 }
 
 // ---- Stock on hand per variant (every store the user can see) ----
@@ -742,7 +785,10 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
                   :feedback="errors.feedback('name')"
                   :validation-status="errors.status('name')"
                 >
-                  <NInput v-model:value="form.name" :placeholder="itemNameExample(auth.tenant?.business_type)" />
+                  <NInput
+                    v-model:value="form.name"
+                    :placeholder="itemNameExample(auth.tenant?.business_type)"
+                  />
                 </NFormItem>
               </NGi>
               <NGi>
@@ -935,7 +981,8 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
                     >
                       <template #trigger="{ activate, disabled }">
                         <NButton size="small" dashed :disabled="disabled" @click="activate()">
-                          + Add {{ option.name.trim() ? option.name.trim().toLowerCase() : 'value' }}
+                          + Add
+                          {{ option.name.trim() ? option.name.trim().toLowerCase() : 'value' }}
                         </NButton>
                       </template>
                     </NDynamicTags>
@@ -1061,7 +1108,9 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
             </NUpload>
             <NButton v-if="item.image_url" quaternary @click="removeImage">Remove</NButton>
           </NSpace>
-          <p class="muted" style="font-size: 12px">JPG, PNG or WebP, up to 10 MB. Saved as a 400 px square (centre cropped).</p>
+          <p class="muted" style="font-size: 12px">
+            JPG, PNG or WebP, up to 10 MB. Saved as a 400 px square (centre cropped).
+          </p>
         </NCard>
       </NGi>
     </NGrid>
@@ -1080,6 +1129,41 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
         :bordered="false"
         :scroll-x="820"
       />
+    </NCard>
+    <NCard
+      v-if="!isNew && item && showRecipes"
+      title="Recipe"
+      style="margin-top: 16px"
+      data-test="recipes"
+    >
+      <p class="muted" style="margin-top: 0">
+        What one of this dish uses up. Selling it takes these from the selling branch's ingredient
+        stock. Add-ons can have their own recipes (Catalog → Add-ons).
+      </p>
+      <div v-for="r in recipes" :key="r.variant_id" class="recipe-block">
+        <h4 v-if="recipes.length > 1" style="margin: 8px 0">{{ r.name }}</h4>
+        <RecipeEditor
+          :recipe="r"
+          :price-cents="r.price_cents"
+          :readonly="!canManage"
+          :saving="savingRecipe === r.variant_id"
+          @save="saveRecipe([r.variant_id], $event)"
+        >
+          <template v-if="recipes.length > 1" #actions="{ lines, valid }">
+            <NButton
+              size="small"
+              :disabled="!valid"
+              @click="
+                saveRecipe(
+                  recipes.map((x) => x.variant_id),
+                  lines,
+                )
+              "
+              >Use for all variants</NButton
+            >
+          </template>
+        </RecipeEditor>
+      </div>
     </NCard>
   </template>
 
@@ -1183,15 +1267,24 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
             </template>
           </div>
           <div
-            v-if="variantPriceStores.length > 1 && variantPrices.filter((r) => r.store === store).length > 1"
+            v-if="
+              variantPriceStores.length > 1 &&
+              variantPrices.filter((r) => r.store === store).length > 1
+            "
             class="prices__row prices__total"
           >
             <span class="prices__price">Total</span>
             <span>{{ formatQuantity(storeTotal(store)) }}</span>
           </div>
         </div>
-        <div v-if="variantPrices.length > 1" class="prices__row prices__total" data-test="prices-total">
-          <span class="prices__price">{{ variantPriceStores.length > 1 ? 'All stores' : 'Total' }}</span>
+        <div
+          v-if="variantPrices.length > 1"
+          class="prices__row prices__total"
+          data-test="prices-total"
+        >
+          <span class="prices__price">{{
+            variantPriceStores.length > 1 ? 'All stores' : 'Total'
+          }}</span>
           <span>{{ formatQuantity(pricesTotal) }} in stock</span>
         </div>
       </div>

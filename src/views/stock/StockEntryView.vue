@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   NButton,
   NCard,
+  NCheckbox,
   NDatePicker,
   NForm,
   NFormItem,
@@ -23,6 +24,14 @@ import SellingPriceInput from '@/components/SellingPriceInput.vue'
 import StoreSelect from '@/components/StoreSelect.vue'
 import VariantPicker, { type PickedVariant } from '@/components/VariantPicker.vue'
 import { useFormErrors } from '@/composables/useFormErrors'
+import {
+  formatUnitQuantity,
+  packLabel,
+  packsToBase,
+  perBaseCost,
+  quantityCost,
+  unitLabel,
+} from '@/lib/ingredients'
 import { roundQuantity } from '@/lib/money'
 import { deliveryPrice, pricesApply } from '@/lib/stockPrices'
 import { useAuthStore } from '@/stores/auth'
@@ -54,6 +63,8 @@ interface Line {
   /** Receiving (multi_price): this stock's selling price, and what happens to stock already held. */
   priceCents: number | null
   oldStock: OldStockChoice
+  /** Receiving an ingredient in its purchase pack: quantity and cost are per pack. */
+  inPacks: boolean
 }
 
 let nextKey = 1
@@ -71,6 +82,7 @@ const newLine = (): Line => ({
   batches: [],
   priceCents: null,
   oldStock: 'keep',
+  inPacks: false,
 })
 
 const form = reactive({
@@ -112,7 +124,32 @@ function onPick(line: Line, variant: PickedVariant | null): void {
   }
   line.priceCents = variant?.priceCents ?? null
   line.oldStock = 'keep'
+  line.inPacks = false
 }
+
+/** Receiving an ingredient that has a purchase pack: it can be entered in packs. */
+const packable = (line: Line): boolean => receiving.value && !!line.variant?.packSize
+const inPacks = (line: Line): boolean => packable(line) && line.inPacks
+
+/** Switching to packs and back converts the cost typed so far. */
+function togglePacks(line: Line, on: boolean): void {
+  const size = line.variant?.packSize
+  if (size && line.unitCostCents !== null) {
+    line.unitCostCents = on
+      ? quantityCost(size, line.unitCostCents)
+      : perBaseCost(line.unitCostCents, size)
+  }
+  line.inPacks = on
+}
+
+const unitPlaceholder = (line: Line): string =>
+  inPacks(line)
+    ? (line.variant?.packName ?? 'Packs')
+    : line.variant?.baseUnit
+      ? unitLabel(line.variant.baseUnit)
+      : line.variant?.unitType === 'weight'
+        ? 'kg'
+        : 'Qty'
 
 /** Serials typed or scanned into the box, one per line (commas also separate). */
 const serialsOf = (line: Line): string[] =>
@@ -127,7 +164,15 @@ const tracksSerials = (line: Line): boolean => !!line.variant?.tracksSerials
 const qty = (line: Line): number =>
   tracksSerials(line)
     ? serialsOf(line).length
-    : roundQuantity(line.quantity ?? 0, line.variant?.unitType)
+    : roundQuantity(line.quantity ?? 0, line.variant?.unitType, line.variant?.baseUnit)
+
+/** What the API receives: packs become base units, a pack's cost a cost per base unit. */
+const baseQty = (line: Line): number =>
+  inPacks(line) ? Number(packsToBase(qty(line), line.variant!.packSize!)) : qty(line)
+const baseCost = (line: Line): number | null =>
+  inPacks(line) && line.unitCostCents !== null
+    ? perBaseCost(line.unitCostCents, line.variant!.packSize!)
+    : line.unitCostCents
 
 /** Receiving: the selling price can change with the delivery (multi_price). */
 const sellingPrice = (line: Line): boolean =>
@@ -182,8 +227,8 @@ async function submit(): Promise<void> {
         note: form.note.trim() || null,
         lines: form.lines.map((l) => ({
           variant_id: l.variantId!,
-          quantity: qty(l),
-          unit_cost_cents: l.unitCostCents,
+          quantity: baseQty(l),
+          unit_cost_cents: baseCost(l),
           ...serialsFor(l),
           ...expiryFor(l),
           ...priceFor(l),
@@ -263,12 +308,32 @@ async function submit(): Promise<void> {
           v-if="!tracksSerials(line)"
           v-model:value="line.quantity"
           :min="0"
-          :placeholder="line.variant?.unitType === 'weight' ? 'kg' : 'Qty'"
+          :placeholder="unitPlaceholder(line)"
           style="width: 130px"
         />
+        <NCheckbox
+          v-if="packable(line)"
+          :checked="line.inPacks"
+          @update:checked="togglePacks(line, $event)"
+          >In packs ({{
+            packLabel(line.variant?.packName, line.variant?.packSize, line.variant?.baseUnit)
+          }})</NCheckbox
+        >
+        <span v-if="inPacks(line) && qty(line) > 0" class="muted line__count"
+          >= {{ formatUnitQuantity(baseQty(line), line.variant?.baseUnit) }}</span
+        >
         <span v-else class="line__count">{{ qty(line) }} unit(s)</span>
         <div v-if="receiving" style="width: 150px">
-          <MoneyInput v-model="line.unitCostCents" placeholder="Unit cost" />
+          <MoneyInput
+            v-model="line.unitCostCents"
+            :placeholder="
+              inPacks(line)
+                ? 'Cost per pack'
+                : line.variant?.baseUnit
+                  ? `Cost per ${unitLabel(line.variant.baseUnit)}`
+                  : 'Unit cost'
+            "
+          />
         </div>
         <SellingPriceInput
           v-if="sellingPrice(line)"

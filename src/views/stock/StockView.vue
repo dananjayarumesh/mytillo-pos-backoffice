@@ -12,6 +12,7 @@ import {
   NInputNumber,
   NInput,
   NModal,
+  NSelect,
   NSpace,
   NTag,
   type DataTableColumns,
@@ -35,10 +36,14 @@ const search = ref('')
 const q = refDebounced(search, 300)
 const storeId = ref<string | null>(null)
 const lowOnly = ref(false)
+// Restaurants: menu items and ingredients share stock screens (ingredients feature).
+const ingredients = computed(() => auth.hasFeature('ingredients'))
+const kind = ref<'product' | 'ingredient' | null>(null)
 const list = useCursorList<StockLevel>(stockApi.levels, () => ({
   q: q.value,
   store_id: storeId.value,
   low_stock: lowOnly.value || null,
+  kind: kind.value,
 }))
 onMounted(() => list.load())
 
@@ -64,7 +69,11 @@ async function saveThreshold(): Promise<void> {
       low_stock_threshold:
         threshold.value === null
           ? null
-          : roundQuantity(threshold.value, editing.value.variant?.unit_type),
+          : roundQuantity(
+              threshold.value,
+              editing.value.variant?.unit_type,
+              editing.value.variant?.base_unit,
+            ),
     })
     showThreshold.value = false
     notifySuccess('Threshold saved')
@@ -108,7 +117,7 @@ const columns = computed<DataTableColumns<StockLevel>>(() => [
         h(
           'span',
           { style: 'font-variant-numeric: tabular-nums' },
-          formatQuantity(row.quantity, row.variant?.unit_type),
+          formatQuantity(row.quantity, row.variant?.unit_type, row.variant?.base_unit),
         ),
       ]),
   },
@@ -116,7 +125,8 @@ const columns = computed<DataTableColumns<StockLevel>>(() => [
     title: 'Low-stock threshold',
     key: 'low_stock_threshold',
     align: 'right',
-    render: (row) => formatQuantity(row.low_stock_threshold, row.variant?.unit_type),
+    render: (row) =>
+      formatQuantity(row.low_stock_threshold, row.variant?.unit_type, row.variant?.base_unit),
   },
   ...(canManage.value
     ? [
@@ -157,6 +167,17 @@ const columns = computed<DataTableColumns<StockLevel>>(() => [
         class="toolbar__search"
       />
       <StoreSelect v-model="storeId" clearable placeholder="All stores" style="width: 200px" />
+      <NSelect
+        v-if="ingredients"
+        v-model:value="kind"
+        :options="[
+          { label: 'Menu items', value: 'product' },
+          { label: 'Ingredients', value: 'ingredient' },
+        ]"
+        clearable
+        placeholder="Menu items and ingredients"
+        style="width: 230px"
+      />
       <NCheckbox v-model:checked="lowOnly" style="align-self: center">Low stock only</NCheckbox>
     </div>
     <NDataTable

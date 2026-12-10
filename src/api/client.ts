@@ -45,6 +45,7 @@ export interface ApiClient {
   get<T>(path: string, options?: RequestOptions): Promise<T>
   post<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T>
   patch<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T>
+  put<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T>
   delete<T = void>(path: string, options?: RequestOptions): Promise<T>
   /** Fetches a file (CSV, PDF) and returns it as a Blob with its filename. */
   download(path: string, options?: RequestOptions): Promise<{ blob: Blob; filename: string | null }>
@@ -151,6 +152,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     get: (path, opts) => json('GET', path, opts),
     post: (path, body, opts) => json('POST', path, { ...opts, body }),
     patch: (path, body, opts) => json('PATCH', path, { ...opts, body }),
+    put: (path, body, opts) => json('PUT', path, { ...opts, body }),
     delete: (path, opts) => json('DELETE', path, opts),
     async postForBlob(path, body, opts) {
       const response = await send('POST', path, { ...opts, body })

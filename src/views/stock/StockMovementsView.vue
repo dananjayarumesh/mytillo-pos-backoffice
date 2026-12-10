@@ -34,6 +34,8 @@ const REASONS: Record<
   stocktake: { label: 'Stocktake', type: 'warning' },
   transfer_out: { label: 'Transfer out', type: 'info' },
   transfer_in: { label: 'Transfer in', type: 'success' },
+  recipe: { label: 'Used by sales', type: 'default' },
+  recipe_return: { label: 'Back from a return', type: 'info' },
 }
 
 const auth = useAuthStore()
@@ -55,8 +57,12 @@ onMounted(() => list.load())
 
 const reasonOptions = Object.entries(REASONS).map(([value, r]) => ({ label: r.label, value }))
 
-function signed(quantity: string, unit?: 'each' | 'weight' | null): string {
-  const text = formatQuantity(quantity.replace('-', ''), unit)
+function signed(
+  quantity: string,
+  unit?: 'each' | 'weight' | null,
+  baseUnit?: string | null,
+): string {
+  const text = formatQuantity(quantity.replace('-', ''), unit, baseUnit)
   return Number(quantity) < 0 ? `−${text}` : `+${text}`
 }
 
@@ -102,14 +108,15 @@ const columns: DataTableColumns<StockMovement> = [
             fontVariantNumeric: 'tabular-nums',
           },
         },
-        signed(row.quantity_delta, row.variant?.unit_type),
+        signed(row.quantity_delta, row.variant?.unit_type, row.variant?.base_unit),
       ),
   },
   {
     title: 'After',
     key: 'quantity_after',
     align: 'right',
-    render: (row) => formatQuantity(row.quantity_after, row.variant?.unit_type),
+    render: (row) =>
+      formatQuantity(row.quantity_after, row.variant?.unit_type, row.variant?.base_unit),
   },
   {
     title: 'Unit cost',

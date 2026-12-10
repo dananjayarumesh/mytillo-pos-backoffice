@@ -46,6 +46,7 @@ import {
   StorefrontOutline,
   SwapVerticalOutline,
   TicketOutline,
+  NutritionOutline,
 } from '@vicons/ionicons5'
 import TenantStatusBanner from '@/components/TenantStatusBanner.vue'
 import logoUrl from '@/assets/mytillo-white.svg'
@@ -93,6 +94,13 @@ const nav: (NavItem | NavGroup)[] = [
         name: 'categories',
         icon: FolderOpenOutline,
         capability: 'catalog.view',
+      },
+      {
+        label: 'Ingredients',
+        name: 'ingredients',
+        icon: NutritionOutline,
+        capability: 'catalog.view',
+        feature: 'ingredients',
       },
       {
         label: 'Add-ons',

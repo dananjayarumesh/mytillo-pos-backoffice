@@ -16,8 +16,9 @@ import {
   NSwitch,
   NTag,
 } from 'naive-ui'
-import { modifierGroupsApi } from '@/api/endpoints'
-import type { ModifierGroup } from '@/api/types'
+import { modifierGroupsApi, recipesApi } from '@/api/endpoints'
+import type { ModifierGroup, ModifierOption, OptionRecipe, RecipeLineInput } from '@/api/types'
+import RecipeEditor from '@/components/RecipeEditor.vue'
 import FormErrors from '@/components/FormErrors.vue'
 import MoneyInput from '@/components/MoneyInput.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -137,6 +138,38 @@ async function save(): Promise<void> {
   }
 }
 
+// ---- Option recipes (ingredients feature): used once per pick, on top of the dish's ----
+const ingredients = computed(() => auth.hasFeature('ingredients'))
+const recipeOption = ref<ModifierOption | null>(null)
+const recipe = ref<OptionRecipe | null>(null)
+const showRecipe = ref(false)
+const savingRecipe = ref(false)
+
+async function openRecipe(option: ModifierOption): Promise<void> {
+  recipeOption.value = option
+  recipe.value = null
+  showRecipe.value = true
+  try {
+    recipe.value = await recipesApi.forOption(option.id)
+  } catch (e) {
+    notifyError(e)
+    showRecipe.value = false
+  }
+}
+
+async function saveRecipe(lines: RecipeLineInput[]): Promise<void> {
+  if (!recipeOption.value) return
+  savingRecipe.value = true
+  try {
+    recipe.value = await recipesApi.saveOption(recipeOption.value.id, lines)
+    notifySuccess('Recipe saved')
+  } catch (e) {
+    notifyError(e)
+  } finally {
+    savingRecipe.value = false
+  }
+}
+
 async function remove(group: ModifierGroup): Promise<void> {
   const ok = await confirmAction({
     title: `Delete ${group.name}?`,
@@ -181,7 +214,21 @@ async function remove(group: ModifierGroup): Promise<void> {
       </template>
       <div v-for="o in g.options" :key="o.id" class="opt" :class="{ 'opt--off': !o.is_active }">
         <span>{{ o.name }}</span>
-        <span class="numeric">{{ o.price_cents ? `+${formatMoney(o.price_cents)}` : 'Free' }}</span>
+        <span>
+          <NButton
+            v-if="ingredients && o.id"
+            text
+            size="tiny"
+            type="primary"
+            style="margin-right: 8px"
+            data-test="option-recipe"
+            @click="openRecipe(o)"
+            >Recipe</NButton
+          >
+          <span class="numeric">{{
+            o.price_cents ? `+${formatMoney(o.price_cents)}` : 'Free'
+          }}</span>
+        </span>
       </div>
       <template #footer>
         <NSpace justify="space-between" align="center">
@@ -194,6 +241,26 @@ async function remove(group: ModifierGroup): Promise<void> {
       </template>
     </NCard>
   </div>
+
+  <NModal
+    v-model:show="showRecipe"
+    preset="card"
+    :title="`Recipe: ${recipeOption?.name ?? ''}`"
+    style="max-width: 720px"
+  >
+    <p class="muted" style="margin-top: 0">
+      Used up each time this is picked, on top of the dish's own recipe.
+    </p>
+    <NSkeleton v-if="!recipe" text :repeat="2" />
+    <RecipeEditor
+      v-else
+      :recipe="recipe"
+      :price-cents="recipeOption?.price_cents || null"
+      :readonly="!canEdit"
+      :saving="savingRecipe"
+      @save="saveRecipe"
+    />
+  </NModal>
 
   <NModal
     v-model:show="showForm"

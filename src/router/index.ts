@@ -76,6 +76,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: 'Categories', capability: 'catalog.view' },
       },
       {
+        path: 'ingredients',
+        name: 'ingredients',
+        component: () => import('@/views/catalog/IngredientsView.vue'),
+        meta: { title: 'Ingredients', capability: 'catalog.view', feature: 'ingredients' },
+      },
+      {
         path: 'modifier-groups',
         name: 'modifier-groups',
         component: () => import('@/views/catalog/ModifierGroupsView.vue'),

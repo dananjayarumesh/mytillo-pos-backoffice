@@ -19,6 +19,7 @@ import type { FeatureKey, Report, ReportName, User } from '@/api/types'
 import PageHeader from '@/components/PageHeader.vue'
 import StoreSelect from '@/components/StoreSelect.vue'
 import { addDays, todayInColombo } from '@/lib/dates'
+import { formatFoodCost } from '@/lib/ingredients'
 import { formatMoney, formatRate } from '@/lib/money'
 import { saveBlob } from '@/lib/download'
 import { useAuthStore } from '@/stores/auth'
@@ -95,6 +96,18 @@ const REPORTS: ReportInfo[] = [
     description: 'Batches expired or expiring within 30 days.',
     snapshot: true,
     feature: 'batches',
+  },
+  {
+    name: 'ingredient-usage',
+    label: 'Ingredients used',
+    description: 'Ingredients used up by sales per branch, at cost, less restocked returns.',
+    feature: 'ingredients',
+  },
+  {
+    name: 'food-cost',
+    label: 'Food cost',
+    description: 'Each dish’s net sales against the ingredients it used.',
+    feature: 'ingredients',
   },
   {
     name: 'low-stock',
@@ -179,6 +192,12 @@ const HEADERS: Record<string, string> = {
   receipt_no: 'Receipt',
   user: 'Staff',
   sku: 'SKU',
+  used_quantity: 'Used',
+  returned_quantity: 'Put back',
+  net_quantity: 'Net used',
+  cost_cents: 'Cost',
+  net_sales_cents: 'Net sales',
+  food_cost_bps: 'Food cost %',
 }
 
 const ORDER_TYPES: Record<string, string> = {
@@ -202,6 +221,8 @@ function cell(column: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—'
   if (column.endsWith('_cents')) return formatMoney(Number(value))
   if (column === 'rate_bps') return formatRate(Number(value))
+  if (column === 'food_cost_bps') return formatFoodCost(Number(value))
+  if (column === 'unit') return value === 'l' ? 'L' : String(value)
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (column === 'method' || column === 'refund_method')
     return value === 'account'
@@ -217,7 +238,7 @@ function cell(column: string, value: unknown): string {
 
 const hidden = (column: string) => column.endsWith('_id') && column !== 'receipt_no'
 const isNumeric = (column: string) =>
-  /(_cents|_count|quantity|threshold|rate_bps)$/.test(column) || column === 'quantity'
+  /(_cents|_count|quantity|threshold|_bps)$/.test(column) || column === 'quantity'
 
 const columns = computed<DataTableColumns<Record<string, unknown>>>(() =>
   (report.value?.columns ?? [])

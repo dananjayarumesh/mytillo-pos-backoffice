@@ -5,6 +5,7 @@ import {
   NAlert,
   NButton,
   NCard,
+  NCheckbox,
   NDatePicker,
   NForm,
   NFormItem,
@@ -19,7 +20,7 @@ import {
 } from 'naive-ui'
 import { useDebounceFn } from '@vueuse/core'
 import { purchaseOrdersApi, suppliersApi, type ReceiveLineInput } from '@/api/endpoints'
-import type { OldStockChoice, PurchaseOrder } from '@/api/types'
+import type { BaseUnit, OldStockChoice, PurchaseOrder } from '@/api/types'
 import FormErrors from '@/components/FormErrors.vue'
 import MoneyInput from '@/components/MoneyInput.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -27,6 +28,7 @@ import SellingPriceInput from '@/components/SellingPriceInput.vue'
 import StoreSelect from '@/components/StoreSelect.vue'
 import VariantPicker, { type PickedVariant } from '@/components/VariantPicker.vue'
 import { useFormErrors } from '@/composables/useFormErrors'
+import { packLabel, perBaseCost, quantityCost, unitLabel } from '@/lib/ingredients'
 import { formatMoney, formatQuantity, roundQuantity } from '@/lib/money'
 import { PO_STATUS } from '@/lib/purchasing'
 import { deliveryPrice, pricesApply } from '@/lib/stockPrices'
@@ -51,6 +53,11 @@ interface Line {
   unitType: 'each' | 'weight'
   quantity: number | null
   costCents: number | null
+  /** Ingredients: stock unit, purchase pack, and whether this line is in packs. */
+  baseUnit: BaseUnit | null
+  packName: string | null
+  packSize: string | null
+  inPacks: boolean
 }
 let nextKey = 1
 const newLine = (): Line => ({
@@ -60,6 +67,10 @@ const newLine = (): Line => ({
   unitType: 'each',
   quantity: null,
   costCents: null,
+  baseUnit: null,
+  packName: null,
+  packSize: null,
+  inPacks: false,
 })
 const form = reactive({
   supplierId: null as string | null,
@@ -88,9 +99,30 @@ const searchSuppliers = useDebounceFn(async (q: string) => {
 function onPick(line: Line, v: PickedVariant | null): void {
   line.label = v?.label ?? null
   line.unitType = v?.unitType ?? 'each'
-  if (line.costCents === null) line.costCents = v?.costCents ?? null
+  line.baseUnit = v?.baseUnit ?? null
+  line.packName = v?.packName ?? null
+  line.packSize = v?.packSize ?? null
+  // Ingredients with a purchase pack are ordered in packs by default.
+  line.inPacks = !!line.packSize
+  if (line.costCents === null && v?.costCents != null) {
+    line.costCents = line.inPacks ? quantityCost(line.packSize!, v.costCents) : v.costCents
+  }
 }
-const qty = (l: Line) => roundQuantity(l.quantity ?? 0, l.unitType)
+
+/** Switching between packs and base units converts the cost typed so far. */
+function togglePacks(line: Line, on: boolean): void {
+  if (line.packSize && line.costCents !== null) {
+    line.costCents = on
+      ? quantityCost(line.packSize, line.costCents)
+      : perBaseCost(line.costCents, line.packSize)
+  }
+  line.inPacks = on
+}
+
+/** The unit a line's quantity is in: its pack, or the ingredient's base unit. */
+const unitOf = (l: Line): string => (l.inPacks ? (l.packName ?? '') : unitLabel(l.baseUnit))
+
+const qty = (l: Line) => roundQuantity(l.quantity ?? 0, l.unitType, l.baseUnit)
 const total = computed(() =>
   form.lines.reduce((s, l) => s + Math.round(qty(l) * (l.costCents ?? 0)), 0),
 )
@@ -112,6 +144,10 @@ function fill(p: PurchaseOrder): void {
     unitType: l.unit_type ?? 'each',
     quantity: Number(l.quantity),
     costCents: l.unit_cost_cents,
+    baseUnit: l.base_unit ?? null,
+    packName: (l.in_packs ? l.pack_name : l.item_pack_name) ?? null,
+    packSize: (l.in_packs ? l.pack_size : l.item_pack_size) ?? null,
+    inPacks: !!l.in_packs,
   }))
 }
 
@@ -144,6 +180,7 @@ async function save(): Promise<void> {
       variant_id: l.variantId!,
       quantity: qty(l),
       unit_cost_cents: l.costCents,
+      ...(l.inPacks ? { in_packs: true } : {}),
     })),
   }
   try {
@@ -203,6 +240,8 @@ interface Incoming {
   lineId: string
   name: string
   outstanding: string
+  /** Pack or base unit the quantity is in (ingredients). */
+  unit: string
   tracksSerials: boolean
   tracksExpiry: boolean
   quantity: number | null
@@ -231,6 +270,9 @@ function openReceive(): void {
     lineId: l.id,
     name: l.name ?? '',
     outstanding: l.outstanding,
+    unit: l.in_packs
+      ? packLabel(l.pack_name, l.pack_size, l.base_unit)
+      : unitLabel(l.base_unit ?? null),
     tracksSerials: l.tracks_serials,
     tracksExpiry: l.tracks_expiry,
     quantity: l.tracks_serials ? null : Number(l.outstanding) || null,
@@ -373,7 +415,18 @@ async function receive(): Promise<void> {
               :disabled="!editable"
               @pick="onPick(line, $event)"
             />
-            <NInputNumber v-model:value="line.quantity" :min="0" :show-button="false" />
+            <div class="qty">
+              <NInputNumber v-model:value="line.quantity" :min="0" :show-button="false">
+                <template v-if="unitOf(line)" #suffix>{{ unitOf(line) }}</template>
+              </NInputNumber>
+              <NCheckbox
+                v-if="line.packSize && editable"
+                size="small"
+                :checked="line.inPacks"
+                @update:checked="togglePacks(line, $event)"
+                >{{ packLabel(line.packName, line.packSize, line.baseUnit) }}</NCheckbox
+              >
+            </div>
             <MoneyInput v-model="line.costCents" :disabled="!editable" />
             <span v-if="po" class="muted">{{
               formatQuantity(po.lines?.[i]?.received_quantity ?? '0')
@@ -431,7 +484,8 @@ async function receive(): Promise<void> {
     </p>
     <div v-for="(i, n) in incoming" :key="i.lineId" class="rec">
       <div class="rec__name">
-        {{ i.name }} <span class="muted">· {{ formatQuantity(i.outstanding) }} outstanding</span>
+        {{ i.name }}
+        <span class="muted">· {{ formatQuantity(i.outstanding) }} {{ i.unit }} outstanding</span>
       </div>
       <NSpace align="center">
         <NInputNumber
@@ -500,10 +554,15 @@ async function receive(): Promise<void> {
 .lines {
   margin: 8px 0 16px;
 }
+.qty {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 .head,
 .row {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) 100px 150px 90px 130px 80px;
+  grid-template-columns: minmax(240px, 1fr) 130px 150px 90px 130px 80px;
   gap: 10px;
   align-items: center;
 }

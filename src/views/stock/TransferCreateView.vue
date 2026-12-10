@@ -8,6 +8,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import StoreSelect from '@/components/StoreSelect.vue'
 import VariantPicker, { type PickedVariant } from '@/components/VariantPicker.vue'
 import { useFormErrors } from '@/composables/useFormErrors'
+import type { BaseUnit } from '@/api/types'
 import { roundQuantity } from '@/lib/money'
 import { parseSerials } from '@/lib/transfers'
 import { useAuthStore } from '@/stores/auth'
@@ -24,6 +25,8 @@ interface Line {
   key: number
   variantId: string | null
   unitType: 'each' | 'weight'
+  /** Ingredients: stock unit (decimal quantities). */
+  baseUnit: BaseUnit | null
   tracksSerials: boolean
   quantity: number | null
   serials: string
@@ -33,6 +36,7 @@ const newLine = (): Line => ({
   key: nextKey++,
   variantId: null,
   unitType: 'each',
+  baseUnit: null,
   tracksSerials: false,
   quantity: null,
   serials: '',
@@ -59,10 +63,13 @@ onMounted(async () => {
 
 function onPick(line: Line, v: PickedVariant | null): void {
   line.unitType = v?.unitType ?? 'each'
+  line.baseUnit = v?.baseUnit ?? null
   line.tracksSerials = v?.tracksSerials ?? false
 }
 const qty = (l: Line) =>
-  l.tracksSerials ? parseSerials(l.serials).length : roundQuantity(l.quantity ?? 0, l.unitType)
+  l.tracksSerials
+    ? parseSerials(l.serials).length
+    : roundQuantity(l.quantity ?? 0, l.unitType, l.baseUnit)
 const ready = computed(
   () =>
     !!form.fromStoreId && !!form.toStoreId && form.lines.every((l) => l.variantId && qty(l) > 0),

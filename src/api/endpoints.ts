@@ -1,6 +1,11 @@
 import { adminApi, api } from './index'
 import type { Query } from './client'
 import type {
+  BaseUnit,
+  ItemKind,
+  OptionRecipe,
+  RecipeLineInput,
+  VariantRecipe,
   AccountEntry,
   OldStockChoice,
   StockPrice,
@@ -127,6 +132,11 @@ export interface ItemOption {
 
 export interface ItemInput {
   name: string
+  /** Create only; never changes (ingredients feature). */
+  kind?: ItemKind
+  base_unit?: BaseUnit
+  pack_name?: string | null
+  pack_size?: string | null
   category_id?: string | null
   unit_type?: 'each' | 'weight'
   track_stock?: boolean
@@ -186,7 +196,8 @@ export const itemsApi = {
       from_price_cents: number
       to_price_cents: number
     },
-  ) => data(api.post<Resource<{ quantity: string }>>(`/items/${itemId}/stock-prices/reprice`, body)),
+  ) =>
+    data(api.post<Resource<{ quantity: string }>>(`/items/${itemId}/stock-prices/reprice`, body)),
   removeVariant: (itemId: string, variantId: string) =>
     api.delete(`/items/${itemId}/variants/${variantId}`),
   addBarcode: (variantId: string, body: { barcode?: string | null; type?: BarcodeType | null }) =>
@@ -398,6 +409,19 @@ export interface ModifierGroupInput {
   max_select: number | null
   /** Options with an id are updated, new ones created, missing ones removed. */
   options: { id?: string; name: string; price_cents: number; is_active?: boolean }[]
+}
+
+/** Recipes for dishes and add-ons (ingredients feature). */
+export const recipesApi = {
+  forItem: (itemId: string) => data(api.get<Resource<VariantRecipe[]>>(`/items/${itemId}/recipes`)),
+  saveVariant: (itemId: string, variantId: string, lines: RecipeLineInput[]) =>
+    data(
+      api.put<Resource<VariantRecipe>>(`/items/${itemId}/variants/${variantId}/recipe`, { lines }),
+    ),
+  forOption: (optionId: string) =>
+    data(api.get<Resource<OptionRecipe>>(`/modifier-options/${optionId}/recipe`)),
+  saveOption: (optionId: string, lines: RecipeLineInput[]) =>
+    data(api.put<Resource<OptionRecipe>>(`/modifier-options/${optionId}/recipe`, { lines })),
 }
 
 export const modifierGroupsApi = {

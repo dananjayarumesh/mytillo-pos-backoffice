@@ -47,6 +47,7 @@ export type FeatureKey =
   | 'vouchers'
   | 'size_grid'
   | 'multi_price'
+  | 'ingredients'
 
 export type BusinessType = 'supermarket' | 'clothing' | 'electronics' | 'general' | 'restaurant'
 
@@ -161,9 +162,21 @@ export interface Variant {
 
 export type UnitType = 'each' | 'weight'
 
+/** `ingredient`: bought and used up by recipes, never sold (ingredients feature). */
+export type ItemKind = 'product' | 'ingredient'
+
+/** Unit an ingredient's stock and recipes are counted in. */
+export type BaseUnit = 'kg' | 'g' | 'l' | 'ml' | 'pcs'
+
 export interface Item {
   id: string
   name: string
+  kind: ItemKind
+  /** Ingredients: the unit stock and recipes use. */
+  base_unit: BaseUnit | null
+  /** Ingredients: optional purchase pack, e.g. "Bag" of `pack_size` base units. */
+  pack_name: string | null
+  pack_size: string | null
   category_id: string | null
   category?: Category | null
   unit_type: UnitType
@@ -300,6 +313,9 @@ export interface VariantSummary {
   item_id: string
   item_name: string | null
   unit_type: UnitType | null
+  /** Ingredients count stock in a base unit. */
+  kind?: ItemKind | null
+  base_unit?: BaseUnit | null
 }
 
 export interface StockLevel {
@@ -324,6 +340,8 @@ export type StockReason =
   | 'stocktake'
   | 'transfer_out'
   | 'transfer_in'
+  | 'recipe'
+  | 'recipe_return'
 
 export interface StockMovement {
   id: string
@@ -402,7 +420,8 @@ export type ReportName =
   | 'shifts'
   | 'stock-valuation'
   | 'low-stock'
-
+  | 'ingredient-usage'
+  | 'food-cost'
 export type SerialStatus = 'in_stock' | 'sold' | 'removed' | 'in_transit'
 
 export interface SerialNumber {
@@ -799,6 +818,14 @@ export interface PurchaseOrderLine {
   tracks_serials: boolean
   tracks_expiry: boolean
   unit_type: 'each' | 'weight' | null
+  /** Ingredients: stock unit and purchase pack. */
+  base_unit?: BaseUnit | null
+  item_pack_name?: string | null
+  item_pack_size?: string | null
+  /** Bought in packs: quantity, received and unit cost are per pack of `pack_size` base units. */
+  in_packs?: boolean
+  pack_name?: string | null
+  pack_size?: string | null
   /** The item's selling price now (a delivery can bring a new one: multi_price). */
   price_cents: number | null
   quantity: string
@@ -1045,4 +1072,41 @@ export interface SaleDetail extends Omit<SaleSummary, 'line_count' | 'payments'>
     lines: { sale_line_id: string; quantity: string; refund_cents: number; restock: boolean }[]
   }[]
   receipt: SaleReceipt
+}
+
+/** One ingredient of a recipe, costed at the ingredient's last cost. */
+export interface RecipeLine {
+  ingredient_variant_id: string
+  ingredient_item_id: string | null
+  name: string | null
+  base_unit: BaseUnit | null
+  /** The ingredient was deleted: listed but no longer used up. */
+  is_deleted: boolean
+  quantity: string
+  unit_cost_cents: number | null
+  cost_cents: number | null
+}
+
+export interface Recipe {
+  name: string
+  price_cents: number
+  lines: RecipeLine[]
+  food_cost_cents: number
+  /** Some ingredient has no cost yet, so the food cost is too low. */
+  missing_cost: boolean
+  /** Food cost as a share of the price (basis points); null without a price. */
+  food_cost_bps: number | null
+}
+
+export interface VariantRecipe extends Recipe {
+  variant_id: string
+}
+
+export interface OptionRecipe extends Recipe {
+  modifier_option_id: string
+}
+
+export interface RecipeLineInput {
+  ingredient_variant_id: string
+  quantity: string
 }

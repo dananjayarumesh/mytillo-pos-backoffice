@@ -29,6 +29,8 @@ const list = useCursorList<Item>(itemsApi.list, () => ({
   category_id: categoryId.value,
   is_active: active.value === null ? null : active.value === '1',
   unit_type: unitType.value,
+  // Ingredients have their own page.
+  kind: 'product',
 }))
 
 const categories = ref<Category[]>([])
