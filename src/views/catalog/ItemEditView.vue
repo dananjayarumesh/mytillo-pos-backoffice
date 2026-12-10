@@ -36,6 +36,7 @@ import type {
   Item,
   ModifierGroup,
   OldStockChoice,
+  StockLevel,
   StockPrice,
   TaxRate,
   UnitType,
@@ -50,7 +51,7 @@ import { useFormErrors } from '@/composables/useFormErrors'
 import { itemNameExample } from '@/lib/businessTypes'
 import { formatDate } from '@/lib/dates'
 import { formatMoney, formatQuantity, formatRate } from '@/lib/money'
-import { oldPricesByVariant, pricesApply } from '@/lib/stockPrices'
+import { oldPricesByVariant, pricesApply, stockByVariant, sumQuantities } from '@/lib/stockPrices'
 import { useAuthStore } from '@/stores/auth'
 import { confirmAction, notifyError, notifySuccess } from '@/ui/feedback'
 
@@ -175,8 +176,24 @@ async function loadItem(): Promise<void> {
   if (!props.id) return
   item.value = await itemsApi.get(props.id)
   fillForm(item.value)
-  await loadStockPrices()
+  await Promise.all([loadStockPrices(), loadStockLevels()])
 }
+
+// ---- Stock on hand per variant (every store the user can see) ----
+const stockLevels = ref<StockLevel[]>([])
+const showStock = computed(() => !!item.value?.track_stock && auth.can('stock.view'))
+async function loadStockLevels(): Promise<void> {
+  if (!item.value || !showStock.value) {
+    stockLevels.value = []
+    return
+  }
+  try {
+    stockLevels.value = await listAll<StockLevel>(api, '/stock', { item_id: item.value.id })
+  } catch {
+    stockLevels.value = []
+  }
+}
+const variantStock = computed(() => stockByVariant(stockLevels.value))
 
 // ---- Old stock at old prices (multi_price) ----
 const stockPrices = ref<StockPrice[]>([])
@@ -382,6 +399,10 @@ const variantPrices = computed(() => {
   return rows.filter((r) => held.has(r.store_id) && (r.current || Number(r.quantity) > 0))
 })
 const variantPriceStores = computed(() => [...new Set(variantPrices.value.map((r) => r.store))])
+function storeTotal(store: string): string {
+  return sumQuantities(variantPrices.value.filter((r) => r.store === store).map((r) => r.quantity))
+}
+const pricesTotal = computed(() => sumQuantities(variantPrices.value.map((r) => r.quantity)))
 /** A new price on a variant holding stock asks what happens to that stock. */
 const askOldStock = computed(
   () =>
@@ -613,6 +634,16 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
         : formatMoney(row.price_cents) + perKg.value
     },
   },
+  ...(showStock.value
+    ? [
+        {
+          title: 'In stock',
+          key: 'in_stock',
+          render: (row: Variant) =>
+            formatQuantity(variantStock.value.get(row.id) ?? '0', item.value?.unit_type),
+        },
+      ]
+    : []),
   { title: 'Cost', key: 'cost_cents', render: (row) => formatMoney(row.cost_cents) },
   {
     title: 'Barcodes',
@@ -1151,6 +1182,17 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
               </template>
             </template>
           </div>
+          <div
+            v-if="variantPriceStores.length > 1 && variantPrices.filter((r) => r.store === store).length > 1"
+            class="prices__row prices__total"
+          >
+            <span class="prices__price">Total</span>
+            <span>{{ formatQuantity(storeTotal(store)) }}</span>
+          </div>
+        </div>
+        <div v-if="variantPrices.length > 1" class="prices__row prices__total" data-test="prices-total">
+          <span class="prices__price">{{ variantPriceStores.length > 1 ? 'All stores' : 'Total' }}</span>
+          <span>{{ formatQuantity(pricesTotal) }} in stock</span>
         </div>
       </div>
       <NFormItem
@@ -1303,6 +1345,12 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
 .prices__price {
   min-width: 80px;
   font-weight: 500;
+}
+.prices__total {
+  border-top: 1px solid #e5e7eb;
+  margin-top: 4px;
+  padding-top: 6px;
+  font-weight: 600;
 }
 .option-block {
   margin-bottom: 4px;

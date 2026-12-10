@@ -35,3 +35,18 @@ export function oldPricesByVariant(rows: StockPrice[]): Map<string, number[]> {
   }
   return map
 }
+
+/** Adds 3-decimal quantity strings exactly (in thousandths), returning a 3-decimal string. */
+export function sumQuantities(quantities: (string | number)[]): string {
+  const milli = quantities.reduce<number>((sum, q) => sum + Math.round(Number(q) * 1000), 0)
+  return (milli / 1000).toFixed(3)
+}
+
+/** Stock per variant across the stores listed: variant id → total quantity. */
+export function stockByVariant(
+  levels: { variant_id: string; quantity: string }[],
+): Map<string, string> {
+  const grouped = new Map<string, string[]>()
+  for (const l of levels) grouped.set(l.variant_id, [...(grouped.get(l.variant_id) ?? []), l.quantity])
+  return new Map([...grouped].map(([id, qs]) => [id, sumQuantities(qs)]))
+}

@@ -45,3 +45,24 @@ describe('stock prices', () => {
     expect(map.has('b')).toBe(false)
   })
 })
+
+describe('stock totals', () => {
+  it('adds quantities exactly and groups them by variant', async () => {
+    const { stockByVariant, sumQuantities } = await import('@/lib/stockPrices')
+    expect(sumQuantities(['10.000', '10.000', '10.000'])).toBe('30.000')
+    expect(sumQuantities(['0.100', '0.200'])).toBe('0.300')
+    expect(sumQuantities([])).toBe('0.000')
+    expect(
+      stockByVariant([
+        { variant_id: 'a', quantity: '14.000' },
+        { variant_id: 'a', quantity: '6.000' },
+        { variant_id: 'b', quantity: '-2.000' },
+      ]),
+    ).toEqual(
+      new Map([
+        ['a', '20.000'],
+        ['b', '-2.000'],
+      ]),
+    )
+  })
+})
