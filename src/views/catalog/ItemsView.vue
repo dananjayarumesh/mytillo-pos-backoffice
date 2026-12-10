@@ -16,6 +16,8 @@ import { notifyError } from '@/ui/feedback'
 const auth = useAuthStore()
 const router = useRouter()
 const canManage = computed(() => auth.can('catalog.manage'))
+// Restaurants don't use SKUs or barcodes on menu items.
+const isRestaurant = computed(() => auth.tenant?.business_type === 'restaurant')
 const weighedGoods = computed(() => auth.hasFeature('weighed_goods'))
 
 const search = ref('')
@@ -76,7 +78,9 @@ const columns = computed<DataTableColumns<Item>>(() => [
             { class: 'muted item-sub' },
             (row.variants ?? []).length > 1
               ? `${row.variants?.length} variants`
-              : (row.variants?.[0]?.sku ?? ''),
+              : isRestaurant.value
+                ? ''
+                : (row.variants?.[0]?.sku ?? ''),
           ),
         ]),
       ]),
@@ -107,7 +111,14 @@ const columns = computed<DataTableColumns<Item>>(() => [
 </script>
 
 <template>
-  <PageHeader title="Items" subtitle="Products, their variants, prices and barcodes.">
+  <PageHeader
+    title="Items"
+    :subtitle="
+      isRestaurant
+        ? 'Menu items, their variants and prices.'
+        : 'Products, their variants, prices and barcodes.'
+    "
+  >
     <template #actions>
       <RouterLink :to="{ name: 'items-import' }"><NButton>Import / export</NButton></RouterLink>
       <NButton v-if="canManage" type="primary" @click="router.push({ name: 'item-create' })"
@@ -121,7 +132,7 @@ const columns = computed<DataTableColumns<Item>>(() => [
       <NInput
         v-model:value="search"
         clearable
-        placeholder="Search by name, SKU or barcode"
+        :placeholder="isRestaurant ? 'Search by name' : 'Search by name, SKU or barcode'"
         class="toolbar__search"
       />
       <NSelect

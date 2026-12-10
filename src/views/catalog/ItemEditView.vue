@@ -85,6 +85,8 @@ const serialFields = () =>
 const showExpiry = computed(() => auth.hasFeature('batches') || form.tracks_expiry)
 const expiryFields = () => (showExpiry.value ? { tracks_expiry: form.tracks_expiry } : {})
 
+// Restaurants price dishes by recipe, not by cost, and never scan menu items: no cost, SKU or barcodes.
+const retailFields = computed(() => auth.tenant?.business_type !== 'restaurant')
 const showUnitType = computed(() => auth.hasFeature('weighed_goods') || form.unit_type === 'weight')
 const router = useRouter()
 const isNew = computed(() => !props.id)
@@ -659,7 +661,7 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
           : null,
       ]),
   },
-  { title: 'SKU', key: 'sku' },
+  ...(retailFields.value ? [{ title: 'SKU', key: 'sku' }] : []),
   {
     title: 'Price',
     key: 'price_cents',
@@ -687,28 +689,40 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
         },
       ]
     : []),
-  { title: 'Cost', key: 'cost_cents', render: (row) => formatMoney(row.cost_cents) },
-  {
-    title: 'Barcodes',
-    key: 'barcodes',
-    render: (row) =>
-      h(NSpace, { size: 4 }, () => [
-        ...(row.barcodes ?? []).map((b) =>
-          h(
-            NTag,
-            { size: 'small', closable: canManage.value, onClose: () => removeBarcode(row, b.id) },
-            () => b.barcode,
-          ),
-        ),
-        canManage.value
-          ? h(
-              NButton,
-              { size: 'tiny', dashed: true, onClick: () => openBarcode(row) },
-              () => '+ Barcode',
-            )
-          : null,
-      ]),
-  },
+  ...(retailFields.value
+    ? [
+        {
+          title: 'Cost',
+          key: 'cost_cents',
+          render: (row: Variant) => formatMoney(row.cost_cents),
+        },
+        {
+          title: 'Barcodes',
+          key: 'barcodes',
+          render: (row: Variant) =>
+            h(NSpace, { size: 4 }, () => [
+              ...(row.barcodes ?? []).map((b) =>
+                h(
+                  NTag,
+                  {
+                    size: 'small',
+                    closable: canManage.value,
+                    onClose: () => removeBarcode(row, b.id),
+                  },
+                  () => b.barcode,
+                ),
+              ),
+              canManage.value
+                ? h(
+                    NButton,
+                    { size: 'tiny', dashed: true, onClick: () => openBarcode(row) },
+                    () => '+ Barcode',
+                  )
+                : null,
+            ]),
+        },
+      ]
+    : []),
   {
     title: 'Status',
     key: 'is_active',
@@ -938,7 +952,7 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
                     <MoneyInput v-model="single.price_cents" />
                   </NFormItem>
                 </NGi>
-                <NGi>
+                <NGi v-if="retailFields">
                   <NFormItem
                     :label="`Cost${perKg} (optional)`"
                     :feedback="errors.feedback('cost_cents')"
@@ -947,7 +961,7 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
                     <MoneyInput v-model="single.cost_cents" />
                   </NFormItem>
                 </NGi>
-                <NGi>
+                <NGi v-if="retailFields">
                   <NFormItem
                     label="SKU"
                     :feedback="errors.feedback('sku') ?? 'Leave blank to generate one'"
@@ -956,7 +970,7 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
                     <NInput v-model:value="single.sku" />
                   </NFormItem>
                 </NGi>
-                <NGi>
+                <NGi v-if="retailFields">
                   <NFormItem
                     label="Barcodes"
                     :feedback="errors.feedback('barcodes')"
@@ -1027,8 +1041,8 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
                       <tr>
                         <th>Variant</th>
                         <th>Price{{ perKg }}</th>
-                        <th>Cost{{ perKg }} (optional)</th>
-                        <th>SKU (optional)</th>
+                        <th v-if="retailFields">Cost{{ perKg }} (optional)</th>
+                        <th v-if="retailFields">SKU (optional)</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1044,12 +1058,12 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
                             <MoneyInput v-model="row.fields.price_cents" />
                           </NFormItem>
                         </td>
-                        <td>
+                        <td v-if="retailFields">
                           <NFormItem :show-label="false" :show-feedback="false">
                             <MoneyInput v-model="row.fields.cost_cents" />
                           </NFormItem>
                         </td>
-                        <td>
+                        <td v-if="retailFields">
                           <NFormItem
                             :show-label="false"
                             :show-feedback="!!errors.feedback(`variants.${r}.sku`)"
@@ -1062,7 +1076,9 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
                       </tr>
                     </tbody>
                   </table>
-                  <p class="muted hint">You can add barcodes to each variant after saving.</p>
+                  <p v-if="retailFields" class="muted hint">
+                    You can add barcodes to each variant after saving.
+                  </p>
                 </template>
                 <p v-else class="muted">Add at least one value above to set prices.</p>
               </template>
@@ -1186,6 +1202,7 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
         <NInput v-model:value="variantForm.name" placeholder="e.g. Large" />
       </NFormItem>
       <NFormItem
+        v-if="retailFields"
         label="SKU"
         :feedback="variantErrors.feedback('sku') ?? 'Leave blank to generate one'"
         :validation-status="variantErrors.status('sku')"
@@ -1289,13 +1306,14 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
         </div>
       </div>
       <NFormItem
+        v-if="retailFields"
         :label="`Cost${perKg} (optional)`"
         :feedback="variantErrors.feedback('cost_cents')"
         :validation-status="variantErrors.status('cost_cents')"
       >
         <MoneyInput v-model="variantForm.cost_cents" />
       </NFormItem>
-      <NFormItem v-if="!editingVariant" label="Barcodes">
+      <NFormItem v-if="!editingVariant && retailFields" label="Barcodes">
         <NDynamicTags v-model:value="variantForm.barcodes" />
       </NFormItem>
       <NFormItem label="Active"><NSwitch v-model:value="variantForm.is_active" /></NFormItem>
@@ -1341,12 +1359,12 @@ const variantColumns = computed<DataTableColumns<Variant>>(() => [
     >
       + Add a second option
     </NButton>
-    <NGrid cols="2" :x-gap="16">
+    <NGrid :cols="retailFields ? 2 : 1" :x-gap="16">
       <NGi
         ><NFormItem :label="`Price${perKg}`"
           ><MoneyInput v-model="generatePrice.price_cents" /></NFormItem
       ></NGi>
-      <NGi
+      <NGi v-if="retailFields"
         ><NFormItem :label="`Cost${perKg} (optional)`"
           ><MoneyInput v-model="generatePrice.cost_cents" /></NFormItem
       ></NGi>
