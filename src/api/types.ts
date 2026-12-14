@@ -1125,8 +1125,6 @@ export interface QuoteRequest {
   phone: string
   email: string | null
   business_type: BusinessType | null
-  stores: number | null
-  tills: number | null
   message: string | null
   lang: 'en' | 'si' | 'ta'
   status: QuoteRequestStatus

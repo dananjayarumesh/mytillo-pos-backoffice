@@ -15,8 +15,6 @@ const quote = {
   phone: '+94 77 123 4567',
   email: 'nimal@lankamart.lk',
   business_type: 'supermarket',
-  stores: 1,
-  tills: 4,
   message: 'Two counters',
   lang: 'si',
   status: 'new',

@@ -76,11 +76,6 @@ const columns: DataTableColumns<QuoteRequest> = [
       ]),
   },
   {
-    title: 'Stores / tills',
-    key: 'size',
-    render: (row) => `${row.stores ?? '–'} / ${row.tills ?? '–'}`,
-  },
-  {
     title: 'Message',
     key: 'message',
     ellipsis: { tooltip: true },
@@ -129,7 +124,7 @@ const columns: DataTableColumns<QuoteRequest> = [
       :data="list.rows.value"
       :loading="list.loading.value"
       :bordered="false"
-      :scroll-x="1200"
+      :scroll-x="1100"
     />
     <CursorPager
       :has-prev="!!list.prevCursor.value"
