@@ -52,7 +52,8 @@ export type FeatureKey =
 export type BusinessType = 'supermarket' | 'clothing' | 'electronics' | 'general' | 'restaurant'
 
 export interface BusinessTypeCatalog {
-  business_types: { key: BusinessType; label: string }[]
+  /** `signup: false` (restaurants) means the type is not offered at signup here. */
+  business_types: { key: BusinessType; label: string; signup?: boolean }[]
   features: { key: FeatureKey; label: string; business_types: BusinessType[] }[]
 }
 

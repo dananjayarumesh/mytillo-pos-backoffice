@@ -27,7 +27,8 @@ describe('SignupView', () => {
               { key: 'supermarket', label: 'Supermarket / grocery' },
               { key: 'clothing', label: 'Clothing / fashion' },
               { key: 'electronics', label: 'Computer / electronics' },
-              { key: 'general', label: 'General retail' },
+              { key: 'general', label: 'General retail', signup: true },
+              { key: 'restaurant', label: 'Restaurant / café', signup: false },
             ],
             features: [],
           },
@@ -41,6 +42,12 @@ describe('SignupView', () => {
     await r.push('/signup')
     const wrapper = mount(SignupView, { global: { plugins: [createPinia(), r] } })
     await flushPromises()
+
+    // Restaurants are pointed to mytillo resto instead of being offered here.
+    expect(wrapper.find('[data-type="restaurant"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="resto-hint"] a').attributes('href')).toBe(
+      'https://mytillo.lk/restaurants',
+    )
 
     const text = wrapper.findAll('input:not([type="radio"])')
     await text[0]!.setValue('Fashion Hub')

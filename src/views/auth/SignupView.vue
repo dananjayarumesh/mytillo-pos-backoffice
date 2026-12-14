@@ -11,16 +11,20 @@ import { useFormErrors } from '@/composables/useFormErrors'
 import { config } from '@/lib/config'
 import { formatDate } from '@/lib/dates'
 
-/** Shown until GET /business-types answers (and if it fails): the API validates the key anyway. */
-const businessTypes = ref(
-  (Object.keys(BUSINESS_TYPE_LABELS) as BusinessType[]).map((key) => ({
-    key,
-    label: BUSINESS_TYPE_LABELS[key],
-  })),
+/**
+ * Shown until GET /business-types answers (and if it fails): the API validates the key anyway.
+ * Restaurants aren't offered: they sign up for mytillo resto (API decision #81).
+ */
+const businessTypes = ref<{ key: BusinessType; label: string }[]>(
+  (Object.keys(BUSINESS_TYPE_LABELS) as BusinessType[])
+    .filter((key) => key !== 'restaurant')
+    .map((key) => ({ key, label: BUSINESS_TYPE_LABELS[key] })),
 )
 onMounted(async () => {
   try {
-    businessTypes.value = (await authApi.businessTypes()).business_types
+    businessTypes.value = (await authApi.businessTypes()).business_types.filter(
+      (type) => type.signup !== false,
+    )
   } catch {
     // Keep the built-in list.
   }
@@ -100,6 +104,10 @@ async function submit(): Promise<void> {
           </NRadio>
         </NRadioGroup>
       </NFormItem>
+      <p class="resto-hint" data-test="resto-hint">
+        Running a restaurant or café?
+        <a :href="config.restaurantsUrl">Use mytillo resto</a>, made for restaurants.
+      </p>
       <NFormItem
         label="Your name"
         :feedback="errors.feedback('owner_name')"
@@ -154,6 +162,11 @@ async function submit(): Promise<void> {
 </template>
 
 <style scoped>
+.resto-hint {
+  margin: 8px 2px 20px;
+  font-size: 13px;
+  color: var(--n-text-color-3, #6b7280);
+}
 .types {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
