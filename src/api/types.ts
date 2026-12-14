@@ -71,6 +71,8 @@ export interface Tenant {
   email_verified_at: string | null
   max_stores: number
   max_devices: number
+  /** Active managers and cashiers allowed (owners don't count); null = unlimited. */
+  max_staff: number | null
   settings: {
     default_allow_negative_stock: boolean
     receipt_footer: string | null
@@ -92,7 +94,7 @@ export interface Tenant {
     /** Months gift vouchers and store credit stay valid (0 = no expiry). */
     voucher_validity_months: number
   }
-  usage?: { stores: number; devices: number }
+  usage?: { stores: number; devices: number; staff: number }
 }
 
 export interface Store {
@@ -287,7 +289,8 @@ export interface AdminTenant {
   email_verified_at: string | null
   max_stores: number
   max_devices: number
-  usage: { stores: number; devices: number; last_sale_at: string | null }
+  max_staff: number | null
+  usage: { stores: number; devices: number; staff: number; last_sale_at: string | null }
   created_at: string
 }
 
@@ -1110,4 +1113,23 @@ export interface OptionRecipe extends Recipe {
 export interface RecipeLineInput {
   ingredient_variant_id: string
   quantity: string
+}
+
+/** "Get a quote" request from the landing site (API DECISIONS #82). */
+export type QuoteRequestStatus = 'new' | 'contacted' | 'closed'
+export interface QuoteRequest {
+  id: string
+  plan: 'growth' | 'multi-store'
+  name: string
+  business_name: string
+  phone: string
+  email: string | null
+  business_type: BusinessType | null
+  stores: number | null
+  tills: number | null
+  message: string | null
+  lang: 'en' | 'si' | 'ta'
+  status: QuoteRequestStatus
+  created_at: string
+  updated_at: string
 }

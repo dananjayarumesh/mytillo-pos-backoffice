@@ -117,6 +117,11 @@ const columns: DataTableColumns<AdminTenant> = [
     render: (row) => `${row.usage.devices} / ${row.max_devices}`,
   },
   {
+    title: 'Staff',
+    key: 'staff',
+    render: (row) => `${row.usage.staff} / ${row.max_staff ?? '∞'}`,
+  },
+  {
     title: 'Last sale',
     key: 'last_sale_at',
     render: (row) => formatDateTime(row.usage.last_sale_at),
@@ -137,6 +142,8 @@ const form = reactive({
   paid_until: null as number | null,
   max_stores: 1,
   max_devices: 2,
+  /** null = unlimited. */
+  max_staff: null as number | null,
   business_type: 'general' as BusinessType,
   /** Per feature: 'default' (follow the business type), 'on' or 'off'. */
   overrides: {} as Partial<Record<FeatureKey, 'default' | 'on' | 'off'>>,
@@ -164,6 +171,7 @@ function open(tenant: AdminTenant): void {
   form.paid_until = tenant.paid_until ? new Date(tenant.paid_until).getTime() : null
   form.max_stores = tenant.max_stores
   form.max_devices = tenant.max_devices
+  form.max_staff = tenant.max_staff
   form.business_type = tenant.business_type
   form.overrides = Object.fromEntries(
     catalog.value.features.map((f) => {
@@ -187,6 +195,7 @@ async function save(): Promise<void> {
         : null,
       max_stores: form.max_stores,
       max_devices: form.max_devices,
+      max_staff: form.max_staff,
       business_type: form.business_type,
       feature_overrides: Object.fromEntries(
         Object.entries(form.overrides).map(([key, mode]) => [
@@ -233,7 +242,7 @@ async function save(): Promise<void> {
       :data="list.rows.value"
       :loading="list.loading.value"
       :bordered="false"
-      :scroll-x="1250"
+      :scroll-x="1350"
     />
     <CursorPager
       :has-prev="!!list.prevCursor.value"
@@ -248,7 +257,7 @@ async function save(): Promise<void> {
     v-model:show="showForm"
     preset="card"
     :title="editing?.name ?? 'Tenant'"
-    style="max-width: 480px"
+    style="max-width: 560px"
   >
     <FormErrors
       :messages="
@@ -257,6 +266,7 @@ async function save(): Promise<void> {
           'paid_until',
           'max_stores',
           'max_devices',
+          'max_staff',
           'business_type',
           'feature_overrides',
         ])
@@ -291,6 +301,19 @@ async function save(): Promise<void> {
           :validation-status="errors.status('max_devices')"
         >
           <NInputNumber v-model:value="form.max_devices" :min="1" :max="10000" />
+        </NFormItem>
+        <NFormItem
+          label="Max staff"
+          :feedback="errors.feedback('max_staff') ?? 'Managers and cashiers. Empty = unlimited.'"
+          :validation-status="errors.status('max_staff')"
+        >
+          <NInputNumber
+            v-model:value="form.max_staff"
+            :min="0"
+            :max="10000"
+            clearable
+            placeholder="Unlimited"
+          />
         </NFormItem>
       </NSpace>
       <NFormItem

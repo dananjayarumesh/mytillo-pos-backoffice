@@ -463,6 +463,12 @@ export const routes: RouteRecordRaw[] = [
         component: () => import('@/views/admin/AdminTenantsView.vue'),
         meta: { title: 'Tenants' },
       },
+      {
+        path: 'quote-requests',
+        name: 'admin-quote-requests',
+        component: () => import('@/views/admin/AdminQuoteRequestsView.vue'),
+        meta: { title: 'Quote requests' },
+      },
     ],
   },
   {

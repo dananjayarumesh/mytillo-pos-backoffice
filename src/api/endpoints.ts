@@ -64,6 +64,8 @@ import type {
   Voucher,
   VoucherState,
   WeightBarcodeLayout,
+  QuoteRequest,
+  QuoteRequestStatus,
 } from './types'
 
 const data = <T>(promise: Promise<Resource<T>>): Promise<T> => promise.then((r) => r.data)
@@ -501,6 +503,8 @@ export interface AdminTenantUpdate {
   paid_until?: string | null
   max_stores?: number
   max_devices?: number
+  /** null = unlimited. */
+  max_staff?: number | null
   business_type?: BusinessType
   /** null removes the override (back to the business type's default). */
   feature_overrides?: Partial<Record<FeatureKey, boolean | null>>
@@ -517,6 +521,13 @@ export const adminTenantsApi = {
   list: (query: Query) => adminApi.get<Paginated<AdminTenant>>('/admin/tenants', { query }),
   update: (id: string, body: AdminTenantUpdate) =>
     data(adminApi.patch<Resource<AdminTenant>>(`/admin/tenants/${id}`, body)),
+}
+
+export const adminQuoteRequestsApi = {
+  list: (query: Query) =>
+    adminApi.get<Paginated<QuoteRequest>>('/admin/quote-requests', { query }),
+  setStatus: (id: string, status: QuoteRequestStatus) =>
+    data(adminApi.patch<Resource<QuoteRequest>>(`/admin/quote-requests/${id}`, { status })),
 }
 
 // ---- Account: tenant settings, staff, stores, devices ----

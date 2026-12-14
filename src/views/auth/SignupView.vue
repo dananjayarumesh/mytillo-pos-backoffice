@@ -68,7 +68,7 @@ async function submit(): Promise<void> {
     <NResult
       status="success"
       title="Check your email"
-      :description="`We sent a verification link to ${done.email}. Your 30-day free trial runs until ${formatDate(done.trialEndsAt)}.`"
+      :description="`We sent a verification link to ${done.email}. Your free trial runs until ${formatDate(done.trialEndsAt)}.`"
     >
       <template #footer>
         <RouterLink :to="{ name: 'login' }">Back to sign in</RouterLink>

@@ -46,6 +46,7 @@ export const tenant = (overrides: Record<string, unknown> = {}) => ({
   email_verified_at: '2026-12-01T00:00:00Z',
   max_stores: 1,
   max_devices: 2,
+  max_staff: null,
   settings: {},
   ...overrides,
 })

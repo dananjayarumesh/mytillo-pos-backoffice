@@ -17,8 +17,8 @@ import {
   NTag,
   type DataTableColumns,
 } from 'naive-ui'
-import { usersApi } from '@/api/endpoints'
-import type { Role, User } from '@/api/types'
+import { tenantApi, usersApi } from '@/api/endpoints'
+import type { Role, Tenant, User } from '@/api/types'
 import CursorPager from '@/components/CursorPager.vue'
 import FormErrors from '@/components/FormErrors.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -43,7 +43,17 @@ const search = ref('')
 const q = refDebounced(search, 300)
 const role = ref<Role | null>(null)
 const list = useCursorList<User>(usersApi.list, () => ({ q: q.value, role: role.value }))
-onMounted(() => list.load())
+// Plan limit on active managers and cashiers (owners don't count); null = unlimited.
+const tenant = ref<Tenant | null>(null)
+const staffLimit = computed(() =>
+  tenant.value?.usage && tenant.value.max_staff !== null
+    ? `${tenant.value.usage.staff} of ${tenant.value.max_staff} staff on your plan (owners not counted). `
+    : '',
+)
+async function loadTenant(): Promise<void> {
+  tenant.value = await tenantApi.get().catch(() => tenant.value)
+}
+onMounted(() => Promise.all([list.load(), loadTenant()]))
 
 // ---- Form ----
 const showForm = ref(false)
@@ -96,7 +106,7 @@ async function save(): Promise<void> {
     }
     showForm.value = false
     notifySuccess(editing.value ? 'Staff member updated' : 'Staff member added')
-    await list.reload()
+    await Promise.all([list.reload(), loadTenant()])
   } catch (e) {
     errors.handle(e)
   } finally {
@@ -113,7 +123,7 @@ async function remove(user: User): Promise<void> {
   try {
     await usersApi.remove(user.id)
     notifySuccess('Staff member removed')
-    await list.reload()
+    await Promise.all([list.reload(), loadTenant()])
   } catch (e) {
     notifyError(e)
   }
@@ -184,7 +194,7 @@ const columns = computed<DataTableColumns<User>>(() => [
 <template>
   <PageHeader
     title="Staff"
-    subtitle="Owners and managers sign in to the back office; everyone uses a PIN at the till."
+    :subtitle="`${staffLimit}Owners and managers sign in to the back office; everyone uses a PIN at the till.`"
   >
     <template #actions
       ><NButton v-if="canManage" type="primary" @click="open(null)"
