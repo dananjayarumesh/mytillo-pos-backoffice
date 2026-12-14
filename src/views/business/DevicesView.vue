@@ -17,6 +17,7 @@ import CursorPager from '@/components/CursorPager.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StoreSelect from '@/components/StoreSelect.vue'
 import { useCursorList } from '@/composables/useCursorList'
+import { config } from '@/lib/config'
 import { formatDateTime } from '@/lib/dates'
 import { useAuthStore } from '@/stores/auth'
 import { confirmAction, notifyError, notifySuccess } from '@/ui/feedback'
@@ -188,9 +189,24 @@ const columns = computed<DataTableColumns<Device>>(() => [
     @update:show="(v: boolean) => !v && closePair()"
   >
     <template v-if="!code">
-      <p style="margin-top: 0">
-        Choose the store this till belongs to, then enter the code on the till.
-      </p>
+      <ol class="pair-steps">
+        <li>
+          <strong>Install the till app</strong> on the shop's Windows PC.
+          <div style="margin: 8px 0 4px">
+            <NButton tag="a" :href="config.tillDownloadUrl" download secondary data-test="till-download"
+              >Download the till app</NButton
+            >
+          </div>
+          <span class="muted pair-steps__note"
+            >Open the downloaded file and it installs itself. If Windows says “Windows protected your
+            PC”, choose <strong>More info → Run anyway</strong>. Already installed? Skip this.</span
+          >
+        </li>
+        <li>
+          <strong>Choose the store</strong> this till belongs to, then get a code to enter on the
+          till.
+        </li>
+      </ol>
       <StoreSelect v-model="pairStore" />
       <NSpace justify="end" style="margin-top: 16px">
         <NButton @click="closePair">Cancel</NButton>
@@ -215,6 +231,18 @@ const columns = computed<DataTableColumns<Device>>(() => [
 </template>
 
 <style scoped>
+.pair-steps {
+  margin: 0 0 16px;
+  padding-left: 20px;
+}
+.pair-steps li + li {
+  margin-top: 12px;
+}
+.pair-steps__note {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+}
 .pairing-code {
   margin: 8px 0;
   padding: 16px;
