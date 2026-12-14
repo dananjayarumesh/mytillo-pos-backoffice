@@ -9,6 +9,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const quote = {
   id: 'q1',
+  product: 'retail',
   plan: 'growth',
   name: 'Nimal Perera',
   business_name: 'Lanka Mart',

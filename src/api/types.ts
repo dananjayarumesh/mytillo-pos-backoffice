@@ -1119,12 +1119,15 @@ export interface RecipeLineInput {
 export type QuoteRequestStatus = 'new' | 'contacted' | 'closed'
 export interface QuoteRequest {
   id: string
-  plan: 'growth' | 'multi-store'
+  /** retail = mytillo (shops), resto = mytillo resto (restaurants). */
+  product: 'retail' | 'resto'
+  plan: 'growth' | 'multi-store' | 'multi-outlet'
   name: string
   business_name: string
   phone: string
   email: string | null
-  business_type: BusinessType | null
+  /** Shop types, or restaurant / cafe / bakery / bar for resto. */
+  business_type: string | null
   message: string | null
   lang: 'en' | 'si' | 'ta'
   status: QuoteRequestStatus

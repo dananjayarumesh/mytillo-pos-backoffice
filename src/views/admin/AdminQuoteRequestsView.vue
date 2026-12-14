@@ -3,7 +3,7 @@ import { h, onMounted, ref } from 'vue'
 import { refDebounced } from '@vueuse/core'
 import { NCard, NDataTable, NInput, NSelect, NTag, type DataTableColumns } from 'naive-ui'
 import { adminQuoteRequestsApi } from '@/api/endpoints'
-import type { QuoteRequest, QuoteRequestStatus } from '@/api/types'
+import type { BusinessType, QuoteRequest, QuoteRequestStatus } from '@/api/types'
 import CursorPager from '@/components/CursorPager.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { useCursorList } from '@/composables/useCursorList'
@@ -20,15 +20,34 @@ const STATUS_OPTIONS = [
 const PLAN_LABEL: Record<QuoteRequest['plan'], string> = {
   growth: 'Growth',
   'multi-store': 'Multi-store',
+  'multi-outlet': 'Multi-outlet',
 }
+const PRODUCT_OPTIONS = [
+  { label: 'Shops', value: 'retail' },
+  { label: 'Restaurants (resto)', value: 'resto' },
+]
+const RESTO_TYPES: Record<string, string> = {
+  restaurant: 'Restaurant',
+  cafe: 'Café',
+  bakery: 'Bakery',
+  bar: 'Bar or pub',
+}
+const typeLabel = (row: QuoteRequest) =>
+  row.business_type
+    ? row.product === 'resto'
+      ? (RESTO_TYPES[row.business_type] ?? row.business_type)
+      : businessTypeLabel(row.business_type as BusinessType)
+    : null
 const LANG_LABEL: Record<QuoteRequest['lang'], string> = { en: 'English', si: 'Sinhala', ta: 'Tamil' }
 
 const search = ref('')
 const q = refDebounced(search, 300)
 const status = ref<QuoteRequestStatus | null>('new')
+const product = ref<QuoteRequest['product'] | null>(null)
 const list = useCursorList<QuoteRequest>(adminQuoteRequestsApi.list, () => ({
   q: q.value,
   status: status.value,
+  product: product.value,
 }))
 onMounted(() => list.load())
 
@@ -53,7 +72,7 @@ const columns: DataTableColumns<QuoteRequest> = [
         h(
           'div',
           { class: 'muted', style: 'font-size: 12px' },
-          [row.name, row.business_type ? businessTypeLabel(row.business_type) : null]
+          [row.name, typeLabel(row)]
             .filter(Boolean)
             .join(' · '),
         ),
@@ -62,7 +81,12 @@ const columns: DataTableColumns<QuoteRequest> = [
   {
     title: 'Plan',
     key: 'plan',
-    render: (row) => h(NTag, { size: 'small', bordered: false }, () => PLAN_LABEL[row.plan]),
+    render: (row) =>
+      h(
+        NTag,
+        { size: 'small', bordered: false, type: row.product === 'resto' ? 'warning' : 'default' },
+        () => `${row.product === 'resto' ? 'resto ' : ''}${PLAN_LABEL[row.plan]}`,
+      ),
   },
   {
     title: 'Contact',
@@ -100,7 +124,7 @@ const columns: DataTableColumns<QuoteRequest> = [
 <template>
   <PageHeader
     title="Quote requests"
-    subtitle="Growth and Multi-store enquiries from the website. Call them, then set the tenant's plan limits on Tenants."
+    subtitle="Growth, Multi-store and resto Multi-outlet enquiries from the website. Call them, then set the tenant's plan limits on Tenants."
   />
 
   <NCard>
@@ -117,6 +141,13 @@ const columns: DataTableColumns<QuoteRequest> = [
         clearable
         placeholder="Any status"
         style="width: 160px"
+      />
+      <NSelect
+        v-model:value="product"
+        :options="PRODUCT_OPTIONS"
+        clearable
+        placeholder="Shops and restaurants"
+        style="width: 200px"
       />
     </div>
     <NDataTable
