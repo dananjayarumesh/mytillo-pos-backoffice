@@ -4,6 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Back-office web app for mytillo (tenant owners/managers, plus a super-admin area at `/admin`). Vue 3 + TypeScript, Vite, Pinia, Vue Router, Naive UI, Chart.js. It talks to the API in `../mytillo-pos-api`; that repo's `docs/DECISIONS.md` and `docs/openapi.json` are the contract.
 
+## Landing site (rule)
+
+Every feature added, changed or removed here must be reflected on the landing site (`../mytillo-pos-landing`) in the same piece of work: shop features go in `src/data/features.ts` (the Features page, by shop type), plus the home highlights, pricing rows and FAQ where they apply. Describe only what ships today, check the claims against the code, and run the landing `make test` before pushing.
+
 ## Commands
 
 Development runs in Docker (`.devcontainer/docker-compose.yml`); the container keeps its own `node_modules` volume, so run npm inside it, not on the host.
