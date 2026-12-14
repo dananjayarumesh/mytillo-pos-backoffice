@@ -6,7 +6,7 @@ Back-office web app for mytillo (tenant owners/managers, plus a super-admin area
 
 ## Landing site (rule)
 
-Every feature added, changed or removed here must be reflected on the landing site (`../mytillo-pos-landing`) in the same piece of work: shop features go in `src/data/features.ts` (the Features page, by shop type), plus the home highlights, pricing rows and FAQ where they apply. Describe only what ships today, check the claims against the code, and run the landing `make test` before pushing.
+Every feature added, changed or removed here must be reflected on the landing site (`../mytillo-pos-landing`) in the same piece of work: shop features go in `src/data/features.ts` (the Features page, by shop type), plus the home highlights, pricing rows and FAQ where they apply. The site is in English, Sinhala and Tamil: copy is typed `{ en, si, ta }`, so write all three (the type check fails otherwise). Describe only what ships today, check the claims against the code, and run the landing `make test` before pushing.
 
 ## Commands
 
