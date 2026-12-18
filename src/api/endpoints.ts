@@ -521,6 +521,9 @@ export const adminTenantsApi = {
   list: (query: Query) => adminApi.get<Paginated<AdminTenant>>('/admin/tenants', { query }),
   update: (id: string, body: AdminTenantUpdate) =>
     data(adminApi.patch<Resource<AdminTenant>>(`/admin/tenants/${id}`, body)),
+  /** Permanently deletes the tenant, all its data and images. confirmName must equal its name. */
+  destroy: (id: string, confirmName: string) =>
+    adminApi.delete<void>(`/admin/tenants/${id}`, { body: { confirm_name: confirmName } }),
 }
 
 export const adminQuoteRequestsApi = {

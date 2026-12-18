@@ -2,6 +2,7 @@
 import { computed, h, onMounted, reactive, ref } from 'vue'
 import { refDebounced } from '@vueuse/core'
 import {
+  NAlert,
   NButton,
   NCard,
   NDataTable,
@@ -130,9 +131,50 @@ const columns: DataTableColumns<AdminTenant> = [
     title: '',
     key: 'actions',
     align: 'right',
-    render: (row) => h(NButton, { size: 'small', onClick: () => open(row) }, () => 'Edit'),
+    // Pinned so the buttons stay visible when the table scrolls sideways.
+    fixed: 'right',
+    width: 150,
+    render: (row) =>
+      h(NSpace, { size: 8, justify: 'end', wrap: false }, () => [
+        h(NButton, { size: 'small', onClick: () => open(row) }, () => 'Edit'),
+        h(
+          NButton,
+          { size: 'small', type: 'error', secondary: true, onClick: () => askDelete(row) },
+          () => 'Delete',
+        ),
+      ]),
   },
 ]
+
+// ---- Delete ----
+const deleting = ref<AdminTenant | null>(null)
+const showDelete = ref(false)
+const confirmName = ref('')
+const deleteBusy = ref(false)
+const deleteErrors = useFormErrors()
+const canDelete = computed(() => !!deleting.value && confirmName.value === deleting.value.name)
+
+function askDelete(tenant: AdminTenant): void {
+  deleting.value = tenant
+  confirmName.value = ''
+  deleteErrors.clear()
+  showDelete.value = true
+}
+
+async function destroy(): Promise<void> {
+  if (!deleting.value || !canDelete.value) return
+  deleteBusy.value = true
+  try {
+    await adminTenantsApi.destroy(deleting.value.id, confirmName.value)
+    showDelete.value = false
+    notifySuccess(`${deleting.value.name} and all its data were deleted.`)
+    await list.reload()
+  } catch (e) {
+    deleteErrors.handle(e)
+  } finally {
+    deleteBusy.value = false
+  }
+}
 
 // ---- Edit ----
 const showForm = ref(false)
@@ -242,7 +284,7 @@ async function save(): Promise<void> {
       :data="list.rows.value"
       :loading="list.loading.value"
       :bordered="false"
-      :scroll-x="1350"
+      :scroll-x="1400"
     />
     <CursorPager
       :has-prev="!!list.prevCursor.value"
@@ -343,6 +385,35 @@ async function save(): Promise<void> {
       <NSpace justify="end" style="margin-top: 16px">
         <NButton @click="showForm = false">Cancel</NButton>
         <NButton type="primary" attr-type="submit" :loading="saving">Save</NButton>
+      </NSpace>
+    </NForm>
+  </NModal>
+
+  <NModal
+    v-model:show="showDelete"
+    preset="card"
+    :title="`Delete ${deleting?.name ?? 'tenant'}?`"
+    style="max-width: 480px"
+  >
+    <NAlert type="error" :show-icon="false" style="margin-bottom: 16px">
+      This permanently deletes the business and everything in it: stores, staff and their logins,
+      items and images, sales, stock, customers and the audit log. Tills paired to it stop
+      working. <strong>There is no undo.</strong>
+    </NAlert>
+    <FormErrors :messages="deleteErrors.unmatched(['confirm_name'])" />
+    <NForm @submit.prevent="destroy">
+      <NFormItem
+        :label="`Type ${deleting?.name ?? ''} to confirm`"
+        :feedback="deleteErrors.feedback('confirm_name')"
+        :validation-status="deleteErrors.status('confirm_name')"
+      >
+        <NInput v-model:value="confirmName" :placeholder="deleting?.name" autocomplete="off" />
+      </NFormItem>
+      <NSpace justify="end">
+        <NButton @click="showDelete = false">Cancel</NButton>
+        <NButton type="error" attr-type="submit" :disabled="!canDelete" :loading="deleteBusy">
+          Delete permanently
+        </NButton>
       </NSpace>
     </NForm>
   </NModal>
